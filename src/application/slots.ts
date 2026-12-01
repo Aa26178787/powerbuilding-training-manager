@@ -1,7 +1,7 @@
 // 운동 슬롯: 슬롯 운동 선택·교체, 중복 경고, 슬롯·운동 패턴 집계
 import type { Db, Exercise, ISODate, Patch, PerformedSet, PlannedSet, PrescriptionInstance, TrainingSlot } from '../domain/types';
 import { allSlots, movementOf, slotById } from '../domain/slots';
-import { versionForWeek, resolveItemExercise } from './plan';
+import { itemIdOf, versionForWeek, resolveItemExercise } from './plan';
 import { weekStart } from '../engine/dates';
 import { Ctx, fail } from './ctx';
 
@@ -20,7 +20,7 @@ export const currentSlotExercise = (db: Db, slotId: string, today: ISODate): str
   const a = db.settings.slotAssignments?.[slotId]?.exerciseId;
   if (a && db.exercises[a]) return a;
   const v = versionForWeek(db, weekStart(today));
-  for (const d of v?.days ?? []) for (const it of d.items) if (it.slotId === slotId) return resolveItemExercise(db, it);
+  for (const d of v?.days ?? []) for (const it of d.items) if (it.slotId === slotId) return resolveItemExercise(db, it, v?.days);
   return null;
 };
 
@@ -68,11 +68,38 @@ export const assignSlot = (db: Db, slotId: string, exerciseId: string, ctx: Ctx,
   const plannedSets: PlannedSet[] = [];
   for (const inst of Object.values(db.instances)) {
     if (inst.track !== 'pb' || inst.slotId !== slotId || inst.originalDate < from || inst.exerciseId === exerciseId || !instanceUntouched(db, inst)) continue;
+    // 그 주 프로그램에서 이 슬롯을 여러 종목으로 나눴거나 항목별 배정이 있으면 슬롯 전체 배정을 적용하지 않는다
+    const v = db.versions[db.workouts[inst.workoutId]?.versionId ?? ''];
+    const item = v?.days.flatMap((d) => d.items).find((x) => x.id === itemIdOf(inst));
+    if (db.settings.itemAssignments?.[itemIdOf(inst)]) continue;
+    if (item && v.days.some((d) => d.items.some((x) => x.slotId === slotId && x.exerciseId !== item.exerciseId))) continue;
     const r = retarget(db, inst, exerciseId, Object.values(db.plannedSets).filter((s) => s.instanceId === inst.id));
     instances.push(r.inst); plannedSets.push(...r.sets);
   }
   return {
     settings: { slotAssignments: { ...db.settings.slotAssignments, [slotId]: { slotId, exerciseId, since: ctx.now } } },
+    put: { instances, plannedSets },
+  };
+};
+
+/**
+ * 프로그램 항목 하나의 운동 바꾸기(같은 슬롯의 다른 항목은 그대로). fromDate 이후 아직 손대지 않은 그 항목 계획도 바꾼다.
+ * 지난 기록·진행 상태는 그대로이며, 예전 운동으로 돌아오면 그 운동의 마지막 진행 상태를 쓴다.
+ */
+export const assignItem = (db: Db, itemId: string, exerciseId: string, ctx: Ctx, opts: { fromDate?: ISODate } = {}): Patch => {
+  const ex = db.exercises[exerciseId];
+  if (!ex || ex.archived) fail('운동을 찾을 수 없습니다');
+  if (!itemId) fail('프로그램 항목을 찾을 수 없습니다');
+  const from = opts.fromDate ?? ctx.today;
+  const instances: PrescriptionInstance[] = [];
+  const plannedSets: PlannedSet[] = [];
+  for (const inst of Object.values(db.instances)) {
+    if (inst.track !== 'pb' || itemIdOf(inst) !== itemId || inst.id.includes('~') || inst.originalDate < from || inst.exerciseId === exerciseId || !instanceUntouched(db, inst)) continue;
+    const r = retarget(db, inst, exerciseId, Object.values(db.plannedSets).filter((s) => s.instanceId === inst.id));
+    instances.push(r.inst); plannedSets.push(...r.sets);
+  }
+  return {
+    settings: { itemAssignments: { ...db.settings.itemAssignments, [itemId]: { itemId, slotId: '', exerciseId, since: ctx.now } } },
     put: { instances, plannedSets },
   };
 };

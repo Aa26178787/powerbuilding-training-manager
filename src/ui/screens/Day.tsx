@@ -15,7 +15,8 @@ import {
   setNextLoad, setSessionBodyweight, skipSets, startSession, unskipSet,
 } from '../../application/session';
 import { addPlannedSets, commitChange, previewChange, reorderInstance } from '../../application/schedule';
-import { assignSlot, duplicateWarnings, slotOptions, swapInstanceExercise } from '../../application/slots';
+import { assignItem, duplicateWarnings, slotOptions, swapInstanceExercise } from '../../application/slots';
+import { itemIdOf } from '../../application/plan';
 import { EQUIPMENT_NAMES, plateSetup, slotById } from '../../domain/slots';
 import { armDayList, assignArmDay, fillArmMissing, videoCategoryFor } from '../../application/arm';
 import { ensureWeeksFor, haptic, run, toast, todayStr, useApp } from '../store';
@@ -632,7 +633,7 @@ const SwapSheet = ({ db, g, date, onClose }: { db: Db; g: DayGroupView; date: IS
     if (!pick) return;
     const a = await run((d, ctx) => swapInstanceExercise(d, g.instance.id, pick, ctx));
     if (!a.ok) return;
-    if (forward) { const b = await run((d, ctx) => assignSlot(d, slotId, pick, ctx, { fromDate: addDays(date, 1) })); if (!b.ok) return; }
+    if (forward) { const b = await run((d, ctx) => assignItem(d, itemIdOf(g.instance), pick, ctx, { fromDate: addDays(date, 1) })); if (!b.ok) return; }
     toast(`${db.exercises[pick].name}(으)로 바꿨습니다${started ? '. 끝낸 세트는 원래 운동 기록으로 남습니다' : ''}`);
     onClose();
   };
@@ -640,7 +641,7 @@ const SwapSheet = ({ db, g, date, onClose }: { db: Db; g: DayGroupView; date: IS
     <Sheet title={`${slot?.name ?? '슬롯'} 운동 바꾸기`} onClose={onClose} footer={
       <div className="space-y-2">
         {warn.map((w) => <p key={w} className="text-[12.5px] leading-[1.45] text-p25">{w}</p>)}
-        <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5 accent-[var(--color-p15)]" checked={forward} onChange={(e) => setForward(e.target.checked)} />앞으로도 이 운동으로(이후 계획에도 적용)</label>
+        <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5 accent-[var(--color-p15)]" checked={forward} onChange={(e) => setForward(e.target.checked)} />앞으로도 이 요일 처방은 이 운동으로</label>
         <Btn kind="primary" className="w-full" disabled={!pick} onClick={apply}>{pick ? `${db.exercises[pick].name}(으)로 바꾸기` : '운동을 고르세요'}</Btn>
       </div>
     }>

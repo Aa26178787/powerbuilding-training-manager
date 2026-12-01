@@ -27,6 +27,7 @@ export const DEFAULT_EXERCISES: Exercise[] = [
   ex('larsen_bench', 'Larsen Bench', 'variation', 'bench', 1.25, { ...BB, fixed: true, category: 'chest', movement: 'bench_press', variationOf: { compExerciseId: 'comp_bench', kBase: 0.925 } }),
   ex('dips_strength', 'Weighted Dips (Strength)', 'strength', 'dips', 1.25, { loadMode: 'bodyweight_plus', equipment: 'bodyweight', fixed: true, category: 'chest', movement: 'lower_chest' }),
   ex('pullup_strength', 'Weighted Pull-up (Strength)', 'strength', 'pullup', 1.25, { loadMode: 'bodyweight_plus', equipment: 'bodyweight', fixed: true, category: 'back', movement: 'vertical_pull' }),
+  ex('ohp', 'Military Press', 'strength', 'ohp', 1.25, { ...BB, fixed: true, category: 'delts', movement: 'vertical_press', ...mus(['front_delt'], ['triceps', 'side_delt']) }),
   ex('rdl', 'Romanian Deadlift', 'variation', 'hinge', 2.5, { ...BB, fixed: true, category: 'legs', slotIds: ['hip_hinge'], movement: 'hip_hinge' }),
   // 비시즌 기본 루틴에서는 빠졌지만 기록·계수 보존과 재추가를 위해 남긴다
   ex('comp_sumo', 'Comp Sumo Deadlift', 'comp', 'hinge', 2.5, { ...BB, category: 'legs', movement: 'deadlift' }),
@@ -162,6 +163,46 @@ export const DEFAULT_DAYS: ProgramDayTemplate[] = [
   { weekday: 5, label: '금', items: [
     PAUSED_CONV_ITEM,
     dp('fri_rdl', 'rdl', 2, 8, 10, { required: true, dpCriterion: 'last_set', targetRpe: 7, targetRpeMin: 6.5, targetRpeMax: 7.5, note: 'Paused Conventional 다음 후면사슬 보조. 데드리프트 중량과 연동하지 않음' }),
+    dp('fri_pullv', 'pullup_volume', 3, 8, 12, { slotId: 'vertical_pull' }),
+    dp('fri_hlr', 'hlr', 3, 10, 15, { slotId: 'abs' }),
+  ] },
+];
+
+/**
+ * V1.9 ARM 날 분산 구성(2026-12): ARM이 있는 월·수·금은 메인 + 꼭 필요한 보조만, 나머지는 화·목으로.
+ * 레그 익스텐션·Larsen 제외, 목요일 Military Press(Top+Backoff) 추가, 로우·레터럴은 화·목에 종목을 나눠 주 2회.
+ */
+export const V19C_DAYS: ProgramDayTemplate[] = [
+  { weekday: 1, label: '월', items: [
+    topBackoff('mon_sq', 'comp_squat', 5, 4),
+    dp('mon_sng', 'sng_bench', 4, 8, 10, { required: true }),
+    dp('mon_dipsv', 'dips_volume', 2, 8, 12, { slotId: 'lower_chest' }),
+  ] },
+  { weekday: 2, label: '화', items: [
+    topBackoff('tue_conv', 'conv_dl', 4, 4),
+    topBackoff('tue_pull', 'pullup_strength', 5, 2),
+    dp('tue_row', 'linear_row', 3, 8, 12, { slotId: 'horizontal_pull' }),
+    dp('tue_lat', 'lateral_machine', 3, 12, 20, { slotId: 'lateral_delt' }),
+    dp('tue_legcurl', 'leg_curl', 2, 10, 15, { slotId: 'knee_flexion' }),
+    dp('tue_hlr', 'hlr', 3, 10, 15, { slotId: 'abs' }),
+  ] },
+  { weekday: 3, label: '수', items: [
+    topBackoff('wed_bp', 'comp_bench', 5, 4),
+    dp('wed_hsq', 'highbar_squat', 4, 8, 10, { required: true, targetRpe: 7, targetRpeMin: 6.5, targetRpeMax: 7, note: '고강도보다 볼륨. 첫 세트 약 @6.5~7' }),
+    dp('wed_incline', 'incline_machine', 2, 8, 12, { required: true, note: '필수 유지', slotId: 'upper_chest' }),
+  ] },
+  { weekday: 4, label: '목', items: [
+    topBackoff('thu_dips', 'dips_strength', 5, 2),
+    topBackoff('thu_ohp', 'ohp', 6, 2),
+    dp('thu_lat', 'cable_lateral', 3, 12, 20, { slotId: 'lateral_delt' }),
+    dp('thu_row', 'cs_row', 3, 10, 12, { slotId: 'horizontal_pull' }),
+    dp('thu_rpd', 'rev_pec_deck', 3, 12, 20, { slotId: 'posterior_delt' }),
+    dp('thu_tri', 'oh_triceps', 2, 10, 15, { slotId: 'triceps' }),
+  ] },
+  { weekday: 5, label: '금', items: [
+    PAUSED_CONV_ITEM,
+    dp('fri_rdl', 'rdl', 2, 8, 10, { required: true, dpCriterion: 'last_set', targetRpe: 7, targetRpeMin: 6.5, targetRpeMax: 7.5, note: 'Paused Conventional 다음 후면사슬 보조. 데드리프트 중량과 연동하지 않음' }),
+    dp('fri_legcurl', 'leg_curl', 3, 10, 15, { slotId: 'knee_flexion' }),
     dp('fri_pullv', 'pullup_volume', 3, 8, 12, { slotId: 'vertical_pull' }),
     dp('fri_hlr', 'hlr', 3, 10, 15, { slotId: 'abs' }),
   ] },

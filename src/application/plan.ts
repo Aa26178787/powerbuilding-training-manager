@@ -19,11 +19,24 @@ export const expandGroups = (groups: SetGroupSpec[]) => {
   return out;
 };
 
-/** 프로그램 항목의 실제 운동: 슬롯 배정이 있으면 그 운동, 없으면 항목의 기본 운동 */
-export const resolveItemExercise = (db: Db, item: PrescriptionTemplate): string => {
-  const a = item.slotId ? db.settings.slotAssignments?.[item.slotId]?.exerciseId : undefined;
-  return a && db.exercises[a] && !db.exercises[a].archived ? a : item.exerciseId;
+const usableEx = (db: Db, id: string | undefined): id is string => !!id && !!db.exercises[id] && !db.exercises[id].archived;
+
+/**
+ * 프로그램 항목의 실제 운동. 우선순위: 항목별 배정 > 슬롯 배정 > 항목의 기본 운동.
+ * 슬롯 배정은 그 버전에서 같은 슬롯 항목이 모두 같은 기본 운동일 때만 쓴다(한 슬롯을 여러 종목으로 나눈 경우 제외).
+ */
+export const resolveItemExercise = (db: Db, item: PrescriptionTemplate, days?: ProgramDayTemplate[]): string => {
+  const ia = db.settings.itemAssignments?.[item.id]?.exerciseId;
+  if (usableEx(db, ia)) return ia;
+  if (!item.slotId) return item.exerciseId;
+  const sa = db.settings.slotAssignments?.[item.slotId]?.exerciseId;
+  if (!usableEx(db, sa)) return item.exerciseId;
+  const split = days?.some((d) => d.items.some((x) => x.slotId === item.slotId && x.exerciseId !== item.exerciseId));
+  return split ? item.exerciseId : sa;
 };
+
+/** 처방 인스턴스를 만든 프로그램 항목 id(예전 인스턴스는 id에서 읽는다) */
+export const itemIdOf = (inst: { id: string; itemId?: string }): string => inst.itemId ?? inst.id.split(':')[2]?.split('~')[0] ?? '';
 
 const buildDay = (db: Db, v: ProgramVersion, day: ProgramDayTemplate, date: ISODate) => {
   const workout: Workout = { id: `pb:${date}`, track: 'pb', label: `${day.label}요일 세션`, originalDate: date, versionId: v.id, closedAs: null, rev: 1 };
@@ -31,11 +44,11 @@ const buildDay = (db: Db, v: ProgramVersion, day: ProgramDayTemplate, date: ISOD
   const sets: PlannedSet[] = [];
   day.items.forEach((item: PrescriptionTemplate, idx) => {
     // 슬롯 처방이면 지금 슬롯에 배정된 운동으로 만든다(처방 세트·반복·RPE는 그대로)
-    const exerciseId = resolveItemExercise(db, item);
+    const exerciseId = resolveItemExercise(db, item, v.days);
     const ex = db.exercises[exerciseId];
     const inst: PrescriptionInstance = {
       id: `pb:${date}:${item.id}`, workoutId: workout.id, track: 'pb', exerciseId,
-      exerciseName: ex?.name ?? exerciseId, ...(item.slotId ? { slotId: item.slotId } : {}), order: idx * 10, model: item.model, groups: structuredClone(item.groups),
+      exerciseName: ex?.name ?? exerciseId, ...(item.slotId ? { slotId: item.slotId } : {}), itemId: item.id, order: idx * 10, model: item.model, groups: structuredClone(item.groups),
       required: item.required, dpCriterion: item.dpCriterion, originalDate: date, rev: 1,
     };
     instances.push(inst);

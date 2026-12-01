@@ -1,7 +1,8 @@
 // 한 번만 실행하는 데이터 변환. 수행 기록·계수·ARM 데이터는 건드리지 않는다.
 import type { Db, Exercise, Patch, PrescriptionTemplate, ProgramDayTemplate, ProgramVersion } from '../domain/types';
-import { CONV_MAIN_ITEM, DEFAULT_EXERCISES, PAUSED_CONV_ITEM } from '../domain/defaults';
+import { CONV_MAIN_ITEM, DEFAULT_EXERCISES, PAUSED_CONV_ITEM, V19C_DAYS } from '../domain/defaults';
 import { dropUntouchedFuture, nextEffectiveFrom } from './plan';
+import { weekStart } from '../engine/dates';
 import { Ctx } from './ctx';
 
 export const MIGRATION_V19B = 'v19b-conv-slots';
@@ -94,4 +95,27 @@ export const migrateNames = (db: Db): Patch | null => {
   const instances = Object.values(db.instances).filter((i) => RENAMES[i.exerciseName] && (i.exerciseName !== 'Conventional Deadlift' || i.exerciseId === 'conv_dl'))
     .map((i) => ({ ...i, exerciseName: RENAMES[i.exerciseName], rev: i.rev + 1 }));
   return exercises.length || instances.length ? { put: { exercises, instances } } : null;
+};
+
+export const MIGRATION_V19C = 'v19c-arm-day-split';
+
+/**
+ * ARM 날 분산 구성(V19C_DAYS)으로 바꾼다. 적용은 이번 주부터, 실제로는 오늘 이후 아직 손대지 않은 계획만 새로 만든다.
+ * 지난 날짜·기록을 남긴 세션·옮긴 세션은 그대로다. 수행 기록·계수·ARM 데이터는 바뀌지 않는다.
+ */
+export const migrateV19C = (db: Db, ctx: Ctx): Patch | null => {
+  if (db.settings.migrations?.includes(MIGRATION_V19C)) return null;
+  const marker = { migrations: [...(db.settings.migrations ?? []), MIGRATION_V19C] };
+  const exercises = DEFAULT_EXERCISES.filter((d) => !db.exercises[d.id]);
+  const latest = Object.values(db.versions).sort((a, b) => b.version - a.version)[0];
+  if (!latest) return { put: { exercises }, settings: marker };
+  const start = db.settings.programStart;
+  const effectiveFrom = !start ? '2000-01-03' : weekStart(start) <= weekStart(ctx.today) ? weekStart(ctx.today) : weekStart(start);
+  const version: ProgramVersion = {
+    id: `pv-${ctx.newId()}`, name: latest.name, version: latest.version + 1, createdAt: ctx.now, effectiveFrom, days: structuredClone(V19C_DAYS),
+    changeNote: 'ARM 날 분산: 월·수·금 보조를 화·목으로, Larsen·레그 익스텐션 제외, Military Press 추가',
+  };
+  // 오늘 이후의 손대지 않은 계획만 지워 새 구성으로 다시 만든다(오늘 이미 시작한 세션은 그대로)
+  const fromDate = start && start > ctx.today ? start : ctx.today;
+  return { put: { exercises, versions: [version] }, del: dropUntouchedFuture(db, fromDate).del, settings: marker };
 };

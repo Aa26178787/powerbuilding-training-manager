@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import type { Exercise, PrescriptionTemplate, ProgramDayTemplate, SetGroupSpec } from '../../domain/types';
 import { resolveItemExercise, saveProgramVersion, versionForWeek } from '../../application/plan';
-import { assignSlot, slotOptions } from '../../application/slots';
+import { assignItem, slotOptions } from '../../application/slots';
 import { allSlots, CATEGORIES, slotById } from '../../domain/slots';
 import { addDays, fmtDateKo, weekStart, WEEKDAY_KO } from '../../engine/dates';
 import { run, toast, todayStr, useApp } from '../store';
@@ -48,7 +48,9 @@ export const ProgramScreen = () => {
   if (!db || !latest) return null;
   const days = draft ?? latest.days;
   const day = days.find((d) => d.weekday === wd);
-  const edit = (fn: (d: ProgramDayTemplate[]) => void) => { const next = structuredClone(days); fn(next); setDraft(next); };
+  // 편집을 시작할 때 슬롯 항목은 지금 실제로 배정된 운동으로 채운다(저장하면서 배정을 되돌리지 않게)
+  const resolved = () => (draft ? structuredClone(draft) : latest.days.map((d) => ({ ...d, items: d.items.map((it) => ({ ...structuredClone(it), exerciseId: resolveItemExercise(db, it, latest.days) })) })));
+  const edit = (fn: (d: ProgramDayTemplate[]) => void) => { const next = resolved(); fn(next); setDraft(next); };
   const dayOf = (d: ProgramDayTemplate[]) => {
     let x = d.find((q) => q.weekday === wd);
     if (!x) { x = { weekday: wd, label: WEEKDAY_KO[wd], items: [] }; d.push(x); d.sort((a, b) => a.weekday - b.weekday); }
@@ -62,14 +64,13 @@ export const ProgramScreen = () => {
     const exPut = Object.entries(incr).filter(([id, v]) => db.exercises[id] && db.exercises[id].increment !== v && v > 0).map(([id, v]) => ({ ...db.exercises[id], increment: v }));
     const r = await run((d, ctx) => { const p = saveProgramVersion(d, draft, note, ctx); return exPut.length ? { ...p, put: { ...p.put, exercises: exPut } } : p; });
     if (!r.ok) return;
-    // 슬롯 선택 운동이 바뀌었으면 적용 주부터 슬롯 배정을 바꾼다(지난 기록·진행은 그대로)
-    const want = new Map<string, string>();
-    for (const d of draft) for (const it of d.items) if (it.slotId) want.set(it.slotId, it.exerciseId);
-    for (const [slotId, exId] of want) {
-      if (db.settings.slotAssignments?.[slotId]?.exerciseId === exId) continue;
-      const cur = latest.days.flatMap((d) => d.items).find((it) => it.slotId === slotId);
-      if (cur && resolveItemExercise(db, cur) === exId) continue;
-      await run((d, ctx) => assignSlot(d, slotId, exId, ctx, { fromDate: applyFrom }));
+    // 슬롯 처방의 선택 운동이 바뀌었으면 그 항목만 적용 주부터 바꾼다(지난 기록·진행은 그대로)
+    for (const d of draft) for (const it of d.items) {
+      if (!it.slotId) continue;
+      const cur = latest.days.flatMap((x) => x.items).find((x) => x.id === it.id);
+      if (cur && resolveItemExercise(db, cur, latest.days) === it.exerciseId) continue;
+      if (!cur) continue;
+      await run((x, ctx) => assignItem(x, it.id, it.exerciseId, ctx, { fromDate: applyFrom }));
     }
     setDraft(null); setNote(''); setIncr({}); toast(`새 버전을 저장했습니다. ${fmtDateKo(applyFrom)} 주부터 적용됩니다`);
   };
@@ -107,7 +108,7 @@ export const ProgramScreen = () => {
       <div className="mt-3 space-y-2">
         {(!day || day.items.length === 0) && <Empty>이 요일은 휴식일입니다. 운동을 추가하면 훈련일이 됩니다.</Empty>}
         {day?.items.map((it, idx) => {
-          const exId = draft ? it.exerciseId : resolveItemExercise(db, it);
+          const exId = draft ? it.exerciseId : resolveItemExercise(db, it, days);
           const ex = db.exercises[exId];
           const slot = slotById(db, it.slotId);
           return (
@@ -142,7 +143,7 @@ export const ProgramScreen = () => {
                     </select>
                   </label>
                   <label className="text-[11px] text-dust">증량 단위 kg
-                    <input className="field num mt-0.5" type="number" inputMode="decimal" step="any" value={incr[exId] ?? ex?.increment ?? ''} onChange={(e) => { setIncr({ ...incr, [exId]: Number(e.target.value) }); if (!draft) setDraft(structuredClone(days)); }} />
+                    <input className="field num mt-0.5" type="number" inputMode="decimal" step="any" value={incr[exId] ?? ex?.increment ?? ''} onChange={(e) => { setIncr({ ...incr, [exId]: Number(e.target.value) }); if (!draft) setDraft(resolved()); }} />
                   </label>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">

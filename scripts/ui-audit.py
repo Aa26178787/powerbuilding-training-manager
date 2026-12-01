@@ -69,11 +69,13 @@ with sync_playwright() as p:
     def check(key):
         pg.wait_for_timeout(450); res[key] = pg.evaluate(JS); pg.screenshot(path=f'{D}{theme}-{key}.png')
     pg.tap('nav >> text=홈'); check('home')
-    pg.tap('nav >> text=오늘'); pg.wait_for_timeout(300); pg.tap('button:has-text("ARM ")'); pg.evaluate('scrollTo(0,0)'); check('day')
-    sec = pg.locator('section[aria-label="Paused Conventional Deadlift"]')
-    sec.locator('input[aria-label$="세트 중량"]').first.fill('100'); sec.locator('button[role=radio]:text-is("8")').first.tap(); pg.locator('.action-pos button').tap(); pg.wait_for_timeout(500); check('day-rest')
+    pg.tap('nav >> text=오늘'); pg.wait_for_timeout(300); arm_btn = pg.locator('button:text-matches("^ARM .+")')
+    if arm_btn.count(): arm_btn.first.tap()
+    pg.evaluate('scrollTo(0,0)'); check('day')
+    sec = pg.locator('section[aria-label]').first  # 요일과 무관하게 오늘 첫 운동
+    sec.locator('input[aria-label$=" 중량"]').first.fill('100'); sec.locator('button[role=radio]:text-is("8")').first.tap(); pg.locator('.action-pos button').tap(); pg.wait_for_timeout(500); check('day-rest')
     try:
-        pg.wait_for_timeout(600); pg.locator('section[aria-label="Paused Conventional Deadlift"] button[aria-label$="메뉴"]').click(timeout=5000); check('menu')
+        pg.wait_for_timeout(600); pg.locator('section[aria-label]').first.locator('button[aria-label$="메뉴"]').click(timeout=5000); check('menu')
         pg.mouse.click(195, 30); pg.wait_for_timeout(400)
     except Exception as e:
         errs.append('menu step: ' + str(e)[:80])

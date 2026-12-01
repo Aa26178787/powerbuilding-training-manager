@@ -287,7 +287,7 @@ describe('원판 계산 적용 범위', () => {
   it('바벨 운동만 원판 계산(설정의 바 무게), 스미스·플레이트 머신·케이블은 제외', () => {
     const db = makeDb();
     const bars = DEFAULT_EXERCISES.filter((e) => e.equipment === 'barbell');
-    expect(bars.map((e) => e.id).sort()).toEqual(['comp_bench', 'comp_squat', 'comp_sumo', 'conv_dl', 'decline_press', 'highbar_squat', 'larsen_bench', 'paused_conv', 'rdl', 'sng_bench']);
+    expect(bars.map((e) => e.id).sort()).toEqual(['comp_bench', 'comp_squat', 'comp_sumo', 'conv_dl', 'decline_press', 'highbar_squat', 'larsen_bench', 'ohp', 'paused_conv', 'rdl', 'sng_bench']);
     for (const e of bars) expect(plateSetup(e, db.settings)).toEqual({ base: 20 });
     expect(plateSetup(db.exercises.incline_smith, db.settings)).toBeNull();
     expect(plateSetup(db.exercises.linear_row, db.settings)).toBeNull();

@@ -1,0 +1,110 @@
+// ARM 날 분산 구성(오늘부터 적용), Military Press 메인 리프트 처리, 항목별 운동 배정
+import { describe, expect, it } from 'vitest';
+import type { Db, PlannedSet } from '../domain/types';
+import { activeSession, endSession, recordSet, setSeed } from '../application/session';
+import { suggestForSet } from '../application/recommend';
+import { assignItem, assignSlot, slotAchievement } from '../application/slots';
+import { migrateV19C, MIGRATION_V19C } from '../application/migrate';
+import { ensureWeeks } from '../application/plan';
+import { applyPatch } from '../application/ctx';
+import { conservativeE1RM, loadForTarget } from '../engine/e1rm';
+import { plateBreakdown, roundLoad } from '../engine/rounding';
+import { plateSetup } from '../domain/slots';
+import { V19C_DAYS } from '../domain/defaults';
+import { makeCtx, makeDb, run, START } from './helpers';
+
+const MON = START; const TUE = '2026-12-01'; const THU = '2026-12-03'; const FRI = '2026-12-04';
+const NEXT = (d: string) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + 7); return t.toISOString().slice(0, 10); };
+let N = 0;
+const ctxAt = (date: string) => ({ ...makeCtx(date), newId: () => `c${(N += 1)}` });
+const setsOf = (db: Db, inst: string): PlannedSet[] => Object.values(db.plannedSets).filter((s) => s.instanceId === inst).sort((a, b) => a.index - b.index);
+const dayItems = (db: Db, date: string) => Object.values(db.instances).filter((i) => i.originalDate === date).sort((a, b) => a.order - b.order);
+const daySets = (db: Db, date: string) => Object.values(db.plannedSets).filter((s) => s.originalDate === date).length;
+
+/** B안 프로그램으로 이번 주를 만들고 월요일 세션을 이미 한 상태에서, 화요일에 변환 */
+const migrated = () => {
+  let db = makeDb([MON, NEXT(MON)]);
+  const ctx = ctxAt(MON);
+  for (const s of setsOf(db, `pb:${MON}:mon_sq`)) db = run(db, recordSet(db, { plannedSetId: s.id, exerciseId: 'comp_squat', date: MON, weight: 140, reps: 5, rpe: 7.5 }, ctx));
+  db = run(db, endSession(db, activeSession(db)!.id, ctx).patch);
+  const before = db;
+  db = applyPatch(db, migrateV19C(db, ctxAt(TUE))!);
+  db = applyPatch(db, ensureWeeks(db, [MON, NEXT(MON)]));
+  return { before, db };
+};
+
+describe('ARM 날 분산 구성', () => {
+  it('요일별 세트: 월 11, 화 19, 수 11, 목 17, 금 14 = 72', () => {
+    const count = (wd: number) => V19C_DAYS.find((d) => d.weekday === wd)!.items.reduce((n, i) => n + i.groups.reduce((m, g) => m + g.count, 0), 0);
+    expect([1, 2, 3, 4, 5].map(count)).toEqual([11, 19, 11, 17, 14]);
+    const ids = V19C_DAYS.flatMap((d) => d.items.map((i) => i.exerciseId));
+    expect(ids).not.toContain('leg_ext');
+    expect(ids).not.toContain('larsen_bench');
+  });
+
+  it('오늘(화)부터 새 구성, 이미 한 월요일 세션과 기록은 그대로. 한 번만 실행', () => {
+    const { before, db } = migrated();
+    expect(db.performed).toEqual(before.performed);
+    expect(dayItems(db, MON).map((i) => i.exerciseId)).toEqual(dayItems(before, MON).map((i) => i.exerciseId));
+    expect(dayItems(db, TUE).map((i) => i.exerciseId)).toEqual(['conv_dl', 'pullup_strength', 'linear_row', 'lateral_machine', 'leg_curl', 'hlr']);
+    expect(dayItems(db, THU).map((i) => i.exerciseId)).toEqual(['dips_strength', 'ohp', 'cable_lateral', 'cs_row', 'rev_pec_deck', 'oh_triceps']);
+    expect(dayItems(db, FRI).map((i) => i.exerciseId)).toEqual(['paused_conv', 'rdl', 'leg_curl', 'pullup_volume', 'hlr']);
+    expect([TUE, '2026-12-02', THU, FRI].map((d) => daySets(db, d))).toEqual([19, 11, 17, 14]);
+    expect([NEXT(MON)].map((d) => daySets(db, d))).toEqual([11]);
+    expect(db.settings.migrations).toContain(MIGRATION_V19C);
+    expect(migrateV19C(db, ctxAt(TUE))).toBeNull();
+  });
+
+  it('로우·레터럴은 화·목 주 2회(다음 주 전체 기준 6세트씩)', () => {
+    const { db } = migrated();
+    const rows = slotAchievement(db, { start: NEXT(MON), end: '2026-12-13' });
+    const by = Object.fromEntries(rows.map((r) => [r.slotId, r]));
+    expect(by.horizontal_pull.planned).toBe(6);
+    expect(by.horizontal_pull.exercises.sort()).toEqual(['cs_row', 'linear_row']);
+    expect(by.lateral_delt.planned).toBe(6);
+    expect(by.knee_flexion.planned).toBe(5);
+  });
+});
+
+describe('Military Press: 메인 리프트처럼 Top Set + Backoff', () => {
+  it('Top 1×6 @7~8 + Backoff 2×6 첫 @7, RTS e1RM으로 계산, 바벨 원판 그림', () => {
+    let { db } = migrated();
+    const sets = setsOf(db, `pb:${THU}:thu_ohp`);
+    expect(sets.map((s) => s.type)).toEqual(['top', 'backoff', 'backoff']);
+    expect(sets[0]).toMatchObject({ reps: 6, targetRpe: 7.5, targetRpeMax: 8, rpeCap: 8 });
+    expect(db.exercises.ohp).toMatchObject({ role: 'strength', barbell: true, fixed: true });
+    // 기록이 없으면 가벼운 세트로 정한다(벤치 기록으로 환산하지 않음)
+    expect(suggestForSet(db, sets[0], THU).needsCalibration).toBe(true);
+    db = run(db, setSeed(db, 'ohp', { weight: 60, reps: 6, rpe: 8 }, makeCtx()));
+    const top = suggestForSet(db, sets[0], THU);
+    expect(top.load).toBe(roundLoad(loadForTarget(conservativeE1RM(60, 6, 8), 6, 7.5), 1.25, 'nearest'));
+    db = run(db, recordSet(db, { plannedSetId: sets[0].id, exerciseId: 'ohp', date: THU, weight: top.load, reps: 6, rpe: 7.5 }, ctxAt(THU)));
+    const bo = suggestForSet(db, sets[1], THU);
+    expect(bo.kind).toBe('backoff');
+    expect(bo.load!).toBeLessThan(top.load!);
+    expect(plateSetup(db.exercises.ohp, db.settings)).toEqual({ base: 20 });
+    expect(plateBreakdown(top.load!, 20, db.settings.plates)?.perSide.length).toBeGreaterThan(0);
+  });
+});
+
+describe('항목별 운동 배정', () => {
+  it('한 슬롯을 요일마다 다른 종목으로 나누면 슬롯 전체 배정은 적용하지 않는다', () => {
+    let { db } = migrated();
+    db = run(db, assignSlot(db, 'horizontal_pull', 'seated_cable_row', makeCtx(TUE)));
+    db = applyPatch(db, ensureWeeks(db, [NEXT(MON)]));
+    expect(db.instances[`pb:${NEXT(TUE)}:tue_row`].exerciseId).toBe('linear_row');
+    expect(db.instances[`pb:${NEXT(THU)}:thu_row`].exerciseId).toBe('cs_row');
+  });
+  it('운동 변경을 이후 계획에 적용하면 그 요일 항목만 바뀐다', () => {
+    let { db } = migrated();
+    db = run(db, assignItem(db, 'thu_row', 'seated_cable_row', makeCtx(TUE), { fromDate: TUE }));
+    expect(db.instances[`pb:${THU}:thu_row`].exerciseId).toBe('seated_cable_row');
+    expect(db.instances[`pb:${NEXT(THU)}:thu_row`].exerciseId).toBe('seated_cable_row');
+    expect(db.instances[`pb:${TUE}:tue_row`].exerciseId).toBe('linear_row');
+    expect(db.instances[`pb:${NEXT(TUE)}:tue_row`].exerciseId).toBe('linear_row');
+    // 새로 만드는 주에도 항목 배정을 따른다
+    const fresh = applyPatch({ ...db, workouts: {}, instances: {}, plannedSets: {} }, ensureWeeks({ ...db, workouts: {}, instances: {}, plannedSets: {} }, [NEXT(MON)]));
+    expect(fresh.instances[`pb:${NEXT(THU)}:thu_row`].exerciseId).toBe('seated_cable_row');
+    expect(fresh.instances[`pb:${NEXT(TUE)}:tue_row`].exerciseId).toBe('linear_row');
+  });
+});

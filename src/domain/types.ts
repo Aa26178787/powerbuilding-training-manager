@@ -10,7 +10,7 @@ export type PerformedType = SetType | 'warmup' | 'extra';
 export type ProgressionModel = 'top_backoff' | 'straight_linear' | 'double_progression' | 'arm_manual';
 export type ExerciseRole = 'comp' | 'strength' | 'variation' | 'accessory' | 'arm';
 export type Pattern =
-  | 'squat' | 'bench' | 'hinge' | 'dips' | 'pullup' | 'row'
+  | 'squat' | 'bench' | 'hinge' | 'ohp' | 'dips' | 'pullup' | 'row'
   | 'chest_acc' | 'delts' | 'quads' | 'hams' | 'core' | 'triceps' | 'biceps' | 'forearms' | 'glutes' | 'adductors' | 'calves' | 'traps' | 'erectors' | 'arm' | 'other';
 
 /** 장비 유형. 같은 이름이라도 장비가 다르면 다른 운동으로 등록해 기록·진행을 따로 둔다 */
@@ -152,6 +152,8 @@ export interface PrescriptionInstance {
   exerciseName: string;
   /** 슬롯 처방이면 슬롯 id. 운동을 바꿔도 슬롯과 처방(세트·반복·RPE)은 그대로 */
   slotId?: string;
+  /** 만든 프로그램 항목 id(항목별 운동 배정에 쓴다) */
+  itemId?: string;
   order: number;
   model: ProgressionModel;
   groups: SetGroupSpec[];
@@ -479,8 +481,10 @@ export interface Settings {
   rpeDriftPerSet: number;
   /** P1 EMA 설정(초기 설계값) */
   ema: { lambdaStrength: number; lambdaVariation: number; clampPct: number };
-  /** 슬롯별 현재 선택 운동 */
+  /** 슬롯별 현재 선택 운동(그 슬롯 항목이 모두 같은 운동일 때만 적용) */
   slotAssignments?: Record<string, ExerciseAssignment>;
+  /** 프로그램 항목별 선택 운동(항목 id 기준). 같은 슬롯을 여러 항목·종목으로 나눌 때 쓴다 */
+  itemAssignments?: Record<string, ExerciseAssignment & { itemId: string }>;
   /** 사용자가 만든 슬롯 */
   customSlots?: TrainingSlot[];
   /** 즐겨찾기 운동 id */

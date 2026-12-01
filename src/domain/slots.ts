@@ -48,7 +48,7 @@ export const DEFAULT_SLOTS: TrainingSlot[] = [
 ];
 
 /** 슬롯이 없는 고정 운동의 운동 패턴 이름 */
-const MOVEMENT_EXTRA: Record<string, string> = { squat: 'Squat', bench_press: 'Bench Press', deadlift: 'Deadlift' };
+const MOVEMENT_EXTRA: Record<string, string> = { squat: 'Squat', bench_press: 'Bench Press', deadlift: 'Deadlift', vertical_press: 'Overhead Press' };
 
 export const allSlots = (db: Pick<Db, 'settings'>): TrainingSlot[] => [...DEFAULT_SLOTS, ...(db.settings.customSlots ?? [])];
 export const slotById = (db: Pick<Db, 'settings'>, id: string | undefined): TrainingSlot | undefined => (id ? allSlots(db).find((x) => x.id === id) : undefined);
