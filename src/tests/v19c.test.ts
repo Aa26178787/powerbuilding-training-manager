@@ -4,7 +4,7 @@ import type { Db, PlannedSet } from '../domain/types';
 import { activeSession, endSession, recordSet, setSeed } from '../application/session';
 import { suggestForSet } from '../application/recommend';
 import { assignItem, assignSlot, slotAchievement } from '../application/slots';
-import { migrateV19C, MIGRATION_V19C } from '../application/migrate';
+import { migrateV19C, migrateV19D, MIGRATION_V19C, transformDaysV19D } from '../application/migrate';
 import { ensureWeeks } from '../application/plan';
 import { applyPatch } from '../application/ctx';
 import { conservativeE1RM, loadForTarget } from '../engine/e1rm';
@@ -106,5 +106,28 @@ describe('항목별 운동 배정', () => {
     const fresh = applyPatch({ ...db, workouts: {}, instances: {}, plannedSets: {} }, ensureWeeks({ ...db, workouts: {}, instances: {}, plannedSets: {} }, [NEXT(MON)]));
     expect(fresh.instances[`pb:${NEXT(THU)}:thu_row`].exerciseId).toBe('seated_cable_row');
     expect(fresh.instances[`pb:${NEXT(TUE)}:tue_row`].exerciseId).toBe('linear_row');
+  });
+});
+
+describe('고립 보조 @8~9(상한 9), SnG 5세트', () => {
+  it('고립 운동만 상한 9로, 복합 보조·메인은 그대로. SnG 5세트, 주간 73세트', () => {
+    const days = transformDaysV19D(V19C_DAYS);
+    const items = days.flatMap((d) => d.items);
+    const cap = (id: string) => items.find((i) => i.id === id)!.groups.map((g) => g.rpeCap);
+    for (const id of ['tue_lat', 'thu_lat', 'thu_rpd', 'thu_tri', 'tue_legcurl', 'fri_legcurl']) {
+      expect(cap(id)).toEqual([9]);
+      expect(items.find((i) => i.id === id)!.groups[0]).toMatchObject({ targetRpeMin: 8, targetRpeMax: 9 });
+    }
+    for (const id of ['tue_row', 'thu_row', 'wed_incline', 'mon_dipsv', 'tue_hlr', 'mon_sq', 'thu_ohp', 'fri_rdl']) expect(cap(id).every((c) => c === 8)).toBe(true);
+    expect(items.find((i) => i.id === 'mon_sng')!.groups[0].count).toBe(5);
+    expect(items.reduce((n, i) => n + i.groups.reduce((m, g) => m + g.count, 0), 0)).toBe(73);
+  });
+  it('오늘부터: 남은 계획에 반영, 한 번만', () => {
+    let { db } = migrated();
+    db = applyPatch(db, migrateV19D(db, ctxAt(TUE))!);
+    db = applyPatch(db, ensureWeeks(db, [MON, NEXT(MON)]));
+    expect(setsOf(db, `pb:${THU}:thu_lat`).map((s) => s.rpeCap)).toEqual([9, 9, 9]);
+    expect(setsOf(db, `pb:${NEXT(MON)}:mon_sng`)).toHaveLength(5);
+    expect(migrateV19D(db, ctxAt(TUE))).toBeNull();
   });
 });

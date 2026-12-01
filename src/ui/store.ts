@@ -1,5 +1,5 @@
 // UI 상태 저장소: 메모리 Db + IndexedDB 반영 + 다중 탭 단일 쓰기 권한
-import { migrateNames, migrateV19B, migrateV19C } from '../application/migrate';
+import { migrateNames, migrateV19B, migrateV19C, migrateV19D } from '../application/migrate';
 import { useSyncExternalStore } from 'react';
 import type { IDBPDatabase } from 'idb';
 import type { Db, ISODate, Patch } from '../domain/types';
@@ -81,6 +81,9 @@ export const initApp = async () => {
     // ARM 날 분산 구성(오늘부터). 한 번만
     const v19c = migrateV19C(db, makeCtx());
     if (v19c) { await commitPatch(idb, v19c); db = applyPatch(db, v19c); }
+    // 고립 보조 @8~9(상한 9), SnG 5세트(오늘부터). 한 번만
+    const v19d = migrateV19D(db, makeCtx());
+    if (v19d) { await commitPatch(idb, v19d); db = applyPatch(db, v19d); }
     // 표시 이름 정리(Competition → Comp). 사용자가 바꾼 이름은 그대로
     const names = migrateNames(db);
     if (names) { await commitPatch(idb, names); db = applyPatch(db, names); }

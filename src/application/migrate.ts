@@ -119,3 +119,38 @@ export const migrateV19C = (db: Db, ctx: Ctx): Patch | null => {
   const fromDate = start && start > ctx.today ? start : ctx.today;
   return { put: { exercises, versions: [version] }, del: dropUntouchedFuture(db, fromDate).del, settings: marker };
 };
+
+/** 오늘부터 적용하는 프로그램 버전 변경(이번 주 버전으로 저장하고, 오늘 이후 손대지 않은 계획만 다시 만든다) */
+const fromTodayVersion = (db: Db, ctx: Ctx, days: ProgramDayTemplate[], changeNote: string): Pick<Patch, 'put' | 'del'> | null => {
+  const latest = Object.values(db.versions).sort((a, b) => b.version - a.version)[0];
+  if (!latest) return null;
+  const start = db.settings.programStart;
+  const effectiveFrom = !start ? '2000-01-03' : weekStart(start) <= weekStart(ctx.today) ? weekStart(ctx.today) : weekStart(start);
+  const version: ProgramVersion = { id: `pv-${ctx.newId()}`, name: latest.name, version: latest.version + 1, createdAt: ctx.now, effectiveFrom, days, changeNote };
+  const fromDate = start && start > ctx.today ? start : ctx.today;
+  return { put: { versions: [version] }, del: dropUntouchedFuture(db, fromDate).del };
+};
+
+export const MIGRATION_V19D = 'v19d-iso-rpe9-sng5';
+/** 고립 보조 운동 항목(목표 @8~9, 상한 9) */
+export const ISOLATION_ITEMS = ['tue_lat', 'thu_lat', 'thu_rpd', 'thu_tri', 'tue_legcurl', 'fri_legcurl'];
+
+/** 고립 보조 운동은 실패 직전 1~2회까지(@8~9, 상한 9), Stop-and-go Bench는 4 → 5세트. 나머지는 그대로 */
+export const transformDaysV19D = (days: ProgramDayTemplate[]): ProgramDayTemplate[] => days.map((d) => ({
+  ...d,
+  items: d.items.map((it) => {
+    if (ISOLATION_ITEMS.includes(it.id)) return { ...it, groups: it.groups.map((g) => ({ ...g, targetRpe: 8.5, targetRpeMin: 8, targetRpeMax: 9, rpeCap: 9 })) };
+    if (it.id === 'mon_sng') return { ...it, groups: it.groups.map((g) => ({ ...g, count: 5 })) };
+    return it;
+  }),
+}));
+
+export const migrateV19D = (db: Db, ctx: Ctx): Patch | null => {
+  if (db.settings.migrations?.includes(MIGRATION_V19D)) return null;
+  const marker = { migrations: [...(db.settings.migrations ?? []), MIGRATION_V19D] };
+  const latest = Object.values(db.versions).sort((a, b) => b.version - a.version)[0];
+  const days = latest ? transformDaysV19D(latest.days) : null;
+  if (!latest || !days || JSON.stringify(days) === JSON.stringify(latest.days)) return { settings: marker };
+  const v = fromTodayVersion(db, ctx, days, '고립 보조 운동 @8~9(상한 9), Stop-and-go Bench 5세트')!;
+  return { ...v, settings: marker };
+};
