@@ -3,7 +3,7 @@ import type { AuditEvent, Db, ExerciseState, FirstSessionSummary, ProgressionDec
 import { decideProgression, PROGRESSION_VERSION } from '../engine/progression';
 import { fastTrackLoad, INITIAL_LOAD_VERSION } from '../engine/initialLoad';
 import { Ctx, applyPatch, fail, mergePatches } from './ctx';
-import { bodyweightFor, livePerformed, modeOf, stepOf, suggestForSet } from './recommend';
+import { bodyweightFor, incrementOf, livePerformed, modeOf, stepOf, suggestForSet } from './recommend';
 import { learnFromInstance } from './learning';
 
 export const activeSession = (db: Db): Session | null =>
@@ -233,7 +233,7 @@ export const evaluateProgression = (db: Db, instanceId: string, ctx: Ctx): Patch
   const baseStreak = prev?.lastDecision?.instanceId === instanceId ? (prev.lastDecision.prevFailStreak ?? 0) : (prev?.failStreak ?? 0);
   const r = decideProgression({
     model: inst.model, sets: done.map((p) => ({ weight: p.weight, reps: p.reps, rpe: p.rpe, flags: p.flags, type: p.type })),
-    plannedCount: sets.length, targetReps: g.reps, repMin: g.repMin, repMax: g.repMax, rpeCap: g.rpeCap, increment: ex.increment,
+    plannedCount: sets.length, targetReps: g.reps, repMin: g.repMin, repMax: g.repMax, rpeCap: g.rpeCap, increment: incrementOf(db, ex),
     prevFailStreak: baseStreak, dpCriterion: inst.dpCriterion,
     bodyweight: ex.loadMode === 'bodyweight_plus' ? (done[0].bodyweight ?? db.settings.bodyweight ?? undefined) : undefined,
   });
@@ -246,7 +246,7 @@ export const evaluateProgression = (db: Db, instanceId: string, ctx: Ctx): Patch
   if (inst.model === 'top_backoff' && r.action === 'increase' && top && top.weight !== null && top.reps !== undefined && top.rpe !== undefined && topSpec?.targetRpe !== undefined) {
     const bw = ex.loadMode === 'bodyweight_plus' ? (top.bodyweight ?? db.settings.bodyweight ?? 0) : 0;
     const ft = fastTrackLoad({ sourceId: top.id, lastLoad: top.weight, reps: top.reps, rpe: top.rpe, targetRpe: topSpec.targetRpe, k: prev?.k ?? 1, bodyweight: bw,
-      increment: ex.increment, step: stepOf(db, ex), maxPct: db.settings.fastTrackMaxPct ?? 0.05, rounding: modeOf(db, ex, 'fast_track') });
+      increment: incrementOf(db, ex), step: stepOf(db, ex), maxPct: db.settings.fastTrackMaxPct ?? 0.05, rounding: modeOf(db, ex, 'fast_track') });
     fastTrack = { applied: ft.applied, sourceId: ft.sourceId, base: ft.base, rtsLoad: ft.rtsLoad, cap: ft.cap, raw: ft.raw, rounded: ft.rounded, rounding: modeOf(db, ex, 'fast_track'), step: stepOf(db, ex) };
     if (ft.applied) { nextLoad = ft.rounded; reason = `${r.reason.replace(/\. 다음 세션 \+[\d.]+kg 제안$/, '')}. Top Set이 @${top.rpe}로 목표 @${topSpec.targetRpe}보다 가벼워 Fast-track ${ft.rounded}kg 제안(기본 증량 ${ft.base}kg, 상한 ${Math.round((ft.cap ?? 0) * 100) / 100}kg)`; }
   }

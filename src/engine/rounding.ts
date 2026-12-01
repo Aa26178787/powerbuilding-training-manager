@@ -17,7 +17,7 @@ export const roundLoad = (raw: number, step: number, mode: Rounding = 'floor'): 
   const q = raw / step;
   const m = normRounding(mode);
   const n = m === 'floor' ? Math.floor(q + EPS) : m === 'ceil' ? Math.ceil(q - EPS) : Math.floor(q + 0.5 + EPS);
-  return Math.round(n * step * 1000) / 1000;
+  return Math.round(n * step * 1e6) / 1e6; // lb 격자(0.45359237kg 배수)도 정확히 유지
 };
 
 /** 추천 종류별 반올림. Top Set은 목표 RPE에 가깝게, Backoff·감량은 보수적으로 */

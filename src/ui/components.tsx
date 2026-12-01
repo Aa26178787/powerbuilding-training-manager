@@ -1,10 +1,19 @@
 // 공용 UI 부품. 계산식·저장 로직은 두지 않는다(결과 객체만 렌더링).
 import { ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { m } from 'motion/react';
+import { dispNum, displayUnit, lbStepFor } from '../domain/units';
+import type { Exercise } from '../domain/types';
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ');
 
-export const fmtKg = (n: number | null | undefined): string => (n === null || n === undefined ? '—' : `${Math.round(n * 100) / 100}`);
+/** kg로 저장된 무게를 표시 단위(kg/lb) 숫자로. 단위 글자는 U()로 따로 붙인다 */
+export const fmtKg = (n: number | null | undefined): string => (n === null || n === undefined ? '—' : `${dispNum(n)}`);
+/** 표시 단위 글자(kg 또는 lb) */
+export const U = (): string => displayUnit();
+/** 증량 버튼 한 번의 폭(표시 단위) */
+export const incDisp = (ex: Exercise): number => (displayUnit() === 'lb' ? ex.incrementLb ?? lbStepFor(ex.increment) : ex.increment);
+/** "150kg"처럼 단위까지 */
+export const fmtW = (n: number | null | undefined): string => (n === null || n === undefined ? '—' : `${dispNum(n)}${displayUnit()}`);
 
 type BtnKind = 'primary' | 'ghost' | 'quiet' | 'danger';
 export const Btn = ({ kind = 'ghost', className, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: BtnKind }) => (
@@ -209,14 +218,17 @@ export const RpeChips = ({ value, onChange, cap, disabled, label = '실제 RPE' 
 );
 
 export const PLATE_COLOR: Record<string, string> = { 25: '#d8402f', 20: '#3f7fe0', 15: '#f2c230', 10: '#3fa568', 5: '#e8e6df', 2.5: '#30343b', 1.25: '#9aa0aa' };
+/** lb 원판을 크기가 가장 비슷한 kg 원판의 색·크기로 그린다(45lb ≈ 20kg, 35lb ≈ 15kg …) */
+export const LB_PLATE_AS_KG: Record<string, string> = { 55: '25', 45: '20', 35: '15', 25: '10', 10: '5', 5: '2.5', 2.5: '1.25' };
+export const plateKey = (p: number, unit: 'kg' | 'lb' = 'kg'): string => (unit === 'lb' ? LB_PLATE_AS_KG[String(p)] ?? String(p) : String(p));
 /** 한쪽 원판 구성. 색은 경기용 원판 색, 숫자를 함께 표기 */
-export const PlateChips = ({ perSide, remainder }: { perSide: number[]; remainder: number }) => (
+export const PlateChips = ({ perSide, remainder, unit = 'kg' }: { perSide: number[]; remainder: number; unit?: 'kg' | 'lb' }) => (
   <div className="flex min-w-0 flex-wrap items-center gap-1 text-xs text-dust" aria-label={`한쪽 원판 ${perSide.join(', ') || '없음'}`}>
     {perSide.length === 0 && <span>빈 바</span>}
     {perSide.map((p, i) => (
-      <span key={i} className="num rounded px-1 py-0.5 text-[11px] font-bold" style={{ background: PLATE_COLOR[String(p)] ?? '#6b7280', color: [5, 15].includes(p) ? '#141518' : '#fff', border: '1px solid rgba(255,255,255,.18)' }}>{p}</span>
+      <span key={i} className="num rounded px-1 py-0.5 text-[11px] font-bold" style={{ background: PLATE_COLOR[plateKey(p, unit)] ?? '#6b7280', color: ['5', '15'].includes(plateKey(p, unit)) ? '#141518' : '#fff', border: '1px solid rgba(255,255,255,.18)' }}>{p}</span>
     ))}
-    {remainder > 0 && <span className="text-p25">보유 원판으로 {remainder}kg 부족</span>}
+    {remainder > 0 && <span className="text-p25">보유 원판으로 {remainder}{unit} 부족</span>}
   </div>
 );
 

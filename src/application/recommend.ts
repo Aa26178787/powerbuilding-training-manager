@@ -1,6 +1,7 @@
 // 세트별 추천 중량 산출(읽기 전용). 엔진 순수 함수에 입력을 모아 전달한다.
 import { deloadLoad } from './deload';
-import { plateSetup } from '../domain/slots';
+import { plateUnitSetup } from '../domain/slots';
+import { LB, lbStepFor } from '../domain/units';
 import type { Db, Exercise, ISODate, PerformedSet, PlannedSet } from '../domain/types';
 import { recommendBackoff } from '../engine/backoff';
 import { validateSetInput, FORMULA_VERSION } from '../engine/e1rm';
@@ -8,7 +9,7 @@ import {
   armPercentLoad, calculateConservativeE1RM, calculateTargetLoad, estimateVariationLoad, estimateWeightedBodyweightLoad, recommendNextSetLoad,
   LoadConfidence, LoadMethod,
 } from '../engine/initialLoad';
-import { minBarbellStep, roundingFor, RoundKind } from '../engine/rounding';
+import { minBarbellStep, roundLoad, roundingFor, RoundKind } from '../engine/rounding';
 
 export interface Suggestion {
   load: number | null;
@@ -66,8 +67,17 @@ export const latestE1rm = (db: Db, exerciseId: string): number | null => {
 };
 
 /** 사용 가능한 중량 단위: 운동 설정(loadStep, 없으면 증량 단위). 바벨은 가진 원판으로 만들 수 있는 최소 간격보다 작을 수 없다 */
-export const stepOf = (db: Db, ex: Exercise): number =>
-  Math.max(ex.loadStep ?? ex.increment, plateSetup(ex, db.settings) ? minBarbellStep(db.settings.plates, db.settings.plateStock) : 0);
+export const stepOf = (db: Db, ex: Exercise): number => {
+  const pu = plateUnitSetup(ex, db.settings);
+  if (db.settings.unit === 'lb') {
+    // lb 모드: lb 단위 격자(예: 5lb)에서 반올림하고 kg로 돌려준다
+    const lbStep = Math.max(ex.loadStepLb ?? (ex.loadStep !== undefined ? lbStepFor(ex.loadStep) : ex.incrementLb ?? lbStepFor(ex.increment)), pu ? minBarbellStep(pu.plates, pu.stock) : 0);
+    return lbStep * LB;
+  }
+  return Math.max(ex.loadStep ?? ex.increment, pu ? minBarbellStep(pu.plates, pu.stock) : 0);
+};
+/** 다음 세션 증량 폭(kg). lb 모드는 lb 단위(2.5kg → 5lb)를 kg로 환산 */
+export const incrementOf = (db: Db, ex: Exercise): number => (db.settings.unit === 'lb' ? (ex.incrementLb ?? lbStepFor(ex.increment)) * LB : ex.increment);
 /** 반올림 방식: 운동별 지정 > 설정의 종류별 정책 > 기본표 */
 export const modeOf = (db: Db, ex: Exercise, kind: RoundKind) => roundingFor(kind, db.settings.roundingPolicy, ex.roundingOverride);
 
@@ -95,9 +105,11 @@ const calibrate = (reps: number, rpe: number, ex: Exercise): Suggestion => ({
 
 /** 예정 세트 하나에 대한 추천 중량. 추천은 제안일 뿐 실제 기록을 덮어쓰지 않는다. 디로드 처방이면 평소 추천의 90% */
 export const suggestForSet = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion => {
-  const s = suggestBase(db, set, sessionDate);
+  const base = suggestBase(db, set, sessionDate);
   const inst = db.instances[set.instanceId];
   const ex = db.exercises[set.exerciseId];
+  // 단위를 바꾼 뒤의 다음 세션 중량은 지금 단위의 격자에 맞춘다(예: kg 기록 → 5lb 단위)
+  const s = ex && base.kind === 'progression' && base.load ? { ...base, load: roundLoad(base.load, stepOf(db, ex), 'nearest') } : base;
   const starts = ['progression', 'top_start', 'variation_start', 'related_start'];
   if (!inst?.deload || !ex || s.load === null || s.load === 0 || !starts.includes(s.kind)) return s;
   const bw = ex.loadMode === 'bodyweight_plus' ? bodyweightFor(db, sessionDate) : null;

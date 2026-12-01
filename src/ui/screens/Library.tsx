@@ -7,14 +7,15 @@ import { musclesOf } from '../../domain/defaults';
 import { saveExercise, searchExercises, toggleFavorite, ExerciseDraft } from '../../application/library';
 import { addCustomSlot } from '../../application/slots';
 import { run, toast, useApp } from '../store';
-import { Badge, Btn, Chip, cx, Empty, SectionTitle, Sheet } from '../components';
+import { Badge, Btn, Chip, cx, Empty, SectionTitle, Sheet, U } from '../components';
+import { DEFAULT_BAR_LB, lbStepFor, parseWeight, weightInput } from '../../domain/units';
 
 const draftOf = (db: Db, e?: Exercise, slotId?: string): ExerciseDraft => {
   const w = e ? musclesOf(e) : {};
   const slot = allSlots(db).find((s) => s.id === (slotId ?? e?.slotIds?.[0]));
   return {
     id: e?.id, name: e?.name ?? '', category: e?.category ?? slot?.categoryId ?? 'chest', slotId: slot?.id ?? null,
-    equipment: e?.equipment ?? 'machine', increment: e?.increment ?? 2.5, loadStep: e?.loadStep, repRange: e?.repRange,
+    equipment: e?.equipment ?? 'machine', increment: e?.increment ?? 2.5, loadStep: e?.loadStep, incrementLb: e?.incrementLb, loadStepLb: e?.loadStepLb, repRange: e?.repRange,
     primaryMuscles: e?.primaryMuscles ?? Object.entries(w).filter(([, v]) => v >= 1).map(([m]) => m),
     secondaryMuscles: e?.secondaryMuscles ?? Object.entries(w).filter(([, v]) => v < 1).map(([m]) => m),
     unilateral: !!e?.unilateral, barWeight: e?.barWeight, pause: e?.pause,
@@ -35,6 +36,7 @@ const MuscleChips = ({ value, other, onChange, label }: { value: string[]; other
 const ExerciseForm = ({ db, init, onClose }: { db: Db; init: ExerciseDraft; onClose: () => void }) => {
   const [d, setD] = useState<ExerciseDraft>(init);
   const fixed = !!(init.id && db.exercises[init.id]?.fixed);
+  const lbMode = db.settings.unit === 'lb';
   const slots = allSlots(db).filter((s) => s.categoryId === d.category);
   const num = (v: string) => (v === '' ? undefined : Number(v));
   const save = async () => {
@@ -62,20 +64,29 @@ const ExerciseForm = ({ db, init, onClose }: { db: Db; init: ExerciseDraft; onCl
             {Object.entries(EQUIPMENT_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
-        <label className="text-[12px] text-dust">증량 kg
-          <input className="field num mt-1" type="number" inputMode="decimal" step="any" value={d.increment} onChange={(e) => setD({ ...d, increment: Number(e.target.value) })} />
-        </label>
-        <label className="text-[12px] text-dust">사용 가능한 중량 단위 kg
-          <input className="field num mt-1" type="number" inputMode="decimal" step="any" placeholder="증량과 같음" value={d.loadStep ?? ''} onChange={(e) => setD({ ...d, loadStep: num(e.target.value) })} />
-        </label>
+        {lbMode ? (<>
+          <label className="text-[12px] text-dust">증량 lb
+            <input className="field num mt-1" type="number" inputMode="decimal" step="any" value={d.incrementLb ?? lbStepFor(d.increment)} onChange={(e) => setD({ ...d, incrementLb: num(e.target.value) })} />
+          </label>
+          <label className="text-[12px] text-dust">사용 가능한 중량 단위 lb
+            <input className="field num mt-1" type="number" inputMode="decimal" step="any" placeholder="증량과 같음" value={d.loadStepLb ?? ''} onChange={(e) => setD({ ...d, loadStepLb: num(e.target.value) })} />
+          </label>
+        </>) : (<>
+          <label className="text-[12px] text-dust">증량 kg
+            <input className="field num mt-1" type="number" inputMode="decimal" step="any" value={d.increment} onChange={(e) => setD({ ...d, increment: Number(e.target.value) })} />
+          </label>
+          <label className="text-[12px] text-dust">사용 가능한 중량 단위 kg
+            <input className="field num mt-1" type="number" inputMode="decimal" step="any" placeholder="증량과 같음" value={d.loadStep ?? ''} onChange={(e) => setD({ ...d, loadStep: num(e.target.value) })} />
+          </label>
+        </>)}
         <div className="grid grid-cols-2 gap-1.5">
           <label className="text-[12px] text-dust">권장 최소 회<input className="field num mt-1" type="number" inputMode="numeric" value={d.repRange?.[0] ?? ''} onChange={(e) => { const a = num(e.target.value); setD({ ...d, repRange: a === undefined ? undefined : [a, d.repRange?.[1] ?? a] }); }} /></label>
           <label className="text-[12px] text-dust">최대 회<input className="field num mt-1" type="number" inputMode="numeric" value={d.repRange?.[1] ?? ''} onChange={(e) => { const b = num(e.target.value); setD({ ...d, repRange: b === undefined ? undefined : [d.repRange?.[0] ?? b, b] }); }} /></label>
         </div>
       </div>
       {d.equipment === 'barbell' && (
-        <label className="mt-3 block text-[12px] text-dust">바 무게 kg
-          <input className="field num mt-1" type="number" inputMode="decimal" step="any" placeholder={`설정값 ${db.settings.barWeight}kg`} value={d.barWeight ?? ''} onChange={(e) => setD({ ...d, barWeight: num(e.target.value) })} />
+        <label className="mt-3 block text-[12px] text-dust">바 무게 {U()}
+          <input className="field num mt-1" type="number" inputMode="decimal" step="any" placeholder={lbMode ? `설정값 ${db.settings.barWeightLb ?? DEFAULT_BAR_LB}lb` : `설정값 ${db.settings.barWeight}kg`} value={weightInput(d.barWeight)} onChange={(e) => setD({ ...d, barWeight: parseWeight(e.target.value) ?? undefined })} />
           <span className="mt-1 block">원판 그림과 추천 중량 단위를 이 무게와 가진 원판으로 계산합니다.</span>
         </label>
       )}

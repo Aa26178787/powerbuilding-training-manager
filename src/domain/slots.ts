@@ -1,4 +1,5 @@
 // 근육군(Category)·운동 슬롯(Training Slot)·근육 이름. 화면 표시는 영어로 통일한다.
+import { DEFAULT_BAR_LB, DEFAULT_PLATES_LB, LB } from './units';
 import type { Db, Exercise, ExerciseCategory, ExerciseMuscleWeight, TrainingSlot } from './types';
 
 export const CATEGORIES: ExerciseCategory[] = [
@@ -88,3 +89,12 @@ export const EQUIPMENT_NAMES: Record<string, string> = {
 /** 바벨 운동이면 원판 계산 기준(바 무게), 아니면 null. 머신류(스미스·플레이트 머신)는 계산하지 않는다 */
 export const plateSetup = (ex: Exercise, settings: Pick<Db['settings'], 'barWeight'>): { base: number } | null =>
   ex.barbell || ex.equipment === 'barbell' ? { base: ex.barWeight ?? settings.barWeight } : null;
+
+/** 원판 계산 기준(표시 단위). kg 모드는 kg 원판·바, lb 모드는 lb 원판·바(운동별 바 무게는 kg로 저장되어 있으면 환산) */
+export const plateUnitSetup = (ex: Exercise, settings: Db['settings']): { unit: 'kg' | 'lb'; base: number; plates: number[]; stock?: { kg: number; pairs: number | null }[] } | null => {
+  const ps = plateSetup(ex, settings);
+  if (!ps) return null;
+  if (settings.unit !== 'lb') return { unit: 'kg', base: ps.base, plates: settings.plates, stock: settings.plateStock };
+  const base = ex.barWeight !== undefined ? Math.round((ex.barWeight / LB) * 10) / 10 : (settings.barWeightLb ?? DEFAULT_BAR_LB);
+  return { unit: 'lb', base, plates: settings.platesLb ?? DEFAULT_PLATES_LB, stock: settings.plateStockLb };
+};

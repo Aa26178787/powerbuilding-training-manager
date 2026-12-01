@@ -8,18 +8,19 @@ import { BackupCheck, buildBackup, parseBackup } from '../../data-import/backup'
 import { performedCsv } from '../../application/analysis';
 import { ask, isStandalone, promptInstall, requestPersist, restoreBackup, run, toast, todayStr, useApp, wipeAll } from '../store';
 import { Minus, Plus, X } from 'lucide-react';
-import { Badge, Btn, Chip, PLATE_COLOR, Row, SectionTitle } from '../components';
+import { Badge, Btn, Chip, fmtW, PLATE_COLOR, plateKey, Row, SectionTitle, U } from '../components';
+import { DEFAULT_BAR_LB, DEFAULT_PLATES_LB, lbStepFor, parseWeight, weightInput } from '../../domain/units';
 
 export const SEED_EXERCISES = ['comp_squat', 'comp_bench', 'conv_dl', 'ohp', 'dips_strength', 'pullup_strength'];
 
 export const SeedEditor = ({ db, exerciseId, compact }: { db: Db; exerciseId: string; compact?: boolean }) => {
   const ex = db.exercises[exerciseId];
   const seed = db.exStates[exerciseId]?.seed;
-  const [v, setV] = useState({ w: seed?.weight?.toString() ?? '', r: seed?.reps?.toString() ?? '', p: seed?.rpe?.toString() ?? '' });
+  const [v, setV] = useState({ w: weightInput(seed?.weight), r: seed?.reps?.toString() ?? '', p: seed?.rpe?.toString() ?? '' });
   if (!ex) return null;
-  const dirty = v.w !== (seed?.weight?.toString() ?? '') || v.r !== (seed?.reps?.toString() ?? '') || v.p !== (seed?.rpe?.toString() ?? '');
+  const dirty = v.w !== weightInput(seed?.weight) || v.r !== (seed?.reps?.toString() ?? '') || v.p !== (seed?.rpe?.toString() ?? '');
   const save = async () => {
-    const s: ExerciseState['seed'] = v.w === '' ? undefined : { weight: Number(v.w), reps: Number(v.r), rpe: Number(v.p), bodyweight: ex.loadMode === 'bodyweight_plus' ? db.settings.bodyweight ?? undefined : undefined };
+    const s: ExerciseState['seed'] = v.w === '' ? undefined : { weight: parseWeight(v.w) ?? 0, reps: Number(v.r), rpe: Number(v.p), bodyweight: ex.loadMode === 'bodyweight_plus' ? db.settings.bodyweight ?? undefined : undefined };
     const r = await run((d, ctx) => setSeed(d, exerciseId, s, ctx));
     if (r.ok && !compact) toast('기준 기록을 저장했습니다');
   };
@@ -27,7 +28,7 @@ export const SeedEditor = ({ db, exerciseId, compact }: { db: Db; exerciseId: st
     <div className="py-2">
       <div className="mb-1 text-sm font-semibold">{ex.name}{ex.loadMode === 'bodyweight_plus' ? <span className="font-normal text-dust"> 추가 중량</span> : null}</div>
       <div className="flex items-end gap-1.5">
-        {([['w', 'kg'], ['r', '회'], ['p', 'RPE']] as const).map(([k, l]) => (
+        {([['w', U()], ['r', '회'], ['p', 'RPE']] as const).map(([k, l]) => (
           <label key={k} className="flex-1 text-[11px] text-dust">{l}<input className="field num mt-0.5 px-1 text-center" type="number" inputMode="decimal" step="any" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} onBlur={() => { if (compact && dirty && (v.w === '' || (v.r && v.p))) void save(); }} /></label>
         ))}
         {!compact && <Btn disabled={!dirty || (v.w !== '' && (!v.r || !v.p))} onClick={save}>저장</Btn>}
@@ -39,44 +40,49 @@ export const SeedEditor = ({ db, exerciseId, compact }: { db: Db; exerciseId: st
 /** 보유 원판: 종류별 쌍 수. 비우면 제한 없음, 0이면 쓰지 않음. 바꾸는 즉시 저장 */
 const PlateStockEditor = ({ db }: { db: Db }) => {
   const s = db.settings;
-  const stock: PlateStock[] = s.plateStock ?? s.plates.map((kg) => ({ kg, pairs: null }));
+  // lb 모드에서는 lb 원판 목록을 따로 관리한다(값은 lb)
+  const lb = s.unit === 'lb';
+  const u = lb ? 'lb' : 'kg';
+  const plates = lb ? (s.platesLb ?? DEFAULT_PLATES_LB) : s.plates;
+  const stock: PlateStock[] = (lb ? s.plateStockLb : s.plateStock) ?? plates.map((kg) => ({ kg, pairs: null }));
   const [kg, setKg] = useState('');
   const save = (next: PlateStock[]) => {
     const sorted = [...next].sort((a, b) => b.kg - a.kg);
-    void run(() => ({ settings: { plateStock: sorted, plates: sorted.filter((p) => p.pairs !== 0).map((p) => p.kg) } }));
+    const list = sorted.filter((p) => p.pairs !== 0).map((p) => p.kg);
+    void run(() => ({ settings: lb ? { plateStockLb: sorted, platesLb: list } : { plateStock: sorted, plates: list } }));
   };
   const setPairs = (i: number, pairs: number | null) => save(stock.map((p, j) => (j === i ? { ...p, pairs } : p)));
   const add = () => {
     const n = Number(kg);
-    if (!(n > 0 && n <= 50)) { toast('원판 무게를 0보다 크고 50 이하로 입력하세요', 'error'); return; }
-    if (stock.some((p) => p.kg === n)) { toast(`${n}kg 원판은 이미 있습니다`, 'error'); return; }
+    if (!(n > 0 && n <= (lb ? 110 : 50))) { toast(`원판 무게를 0보다 크고 ${lb ? 110 : 50} 이하로 입력하세요`, 'error'); return; }
+    if (stock.some((p) => p.kg === n)) { toast(`${n}${u} 원판은 이미 있습니다`, 'error'); return; }
     save([...stock, { kg: n, pairs: 1 }]); setKg('');
   };
   return (
     <div className="py-2">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-sm">보유 원판</span>
-        <span className="num text-xs text-dust">바벨 최소 증량 {minBarbellStep(s.plates, s.plateStock)}kg</span>
+        <span className="num text-xs text-dust">바벨 최소 증량 {minBarbellStep(plates, lb ? s.plateStockLb : s.plateStock)}{u}</span>
       </div>
       <p className="mt-1 text-xs leading-[1.5] text-dust">쌍 수는 양쪽에 한 장씩 끼울 수 있는 수입니다. 비워 두면 제한 없이, 0이면 쓰지 않습니다. 계산은 가진 수량 안에서 목표에 가장 가까운 조합을 찾고, 큰 원판을 안쪽에 끼웁니다.</p>
       <ul className="mt-2 divide-y divide-rail/70">
         {stock.map((p, i) => (
           <li key={p.kg} className="flex min-h-[48px] items-center gap-3">
-            <span aria-hidden className="h-6 w-2 shrink-0 rounded-sm" style={{ background: PLATE_COLOR[String(p.kg)] ?? '#6b7280', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.18)' }} />
-            <span className={`num-d w-12 text-[17px] ${p.pairs === 0 ? 'text-knurl line-through' : ''}`}>{p.kg}kg</span>
+            <span aria-hidden className="h-6 w-2 shrink-0 rounded-sm" style={{ background: PLATE_COLOR[plateKey(p.kg, u)] ?? '#6b7280', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.18)' }} />
+            <span className={`num-d w-12 text-[17px] ${p.pairs === 0 ? 'text-knurl line-through' : ''}`}>{p.kg}{u}</span>
             <span className="flex flex-1 items-center justify-end gap-1">
-              <button type="button" className="press flex h-11 w-11 items-center justify-center rounded-lg bg-deck disabled:opacity-40" aria-label={`${p.kg}kg 한 쌍 빼기`} disabled={p.pairs === null || p.pairs === 0} onClick={() => setPairs(i, Math.max(0, (p.pairs ?? 0) - 1))}><Minus size={16} aria-hidden /></button>
-              <input className="field num h-11 w-16 text-center" type="number" inputMode="numeric" min={0} max={20} aria-label={`${p.kg}kg 보유 쌍 수`} placeholder="제한 없음"
+              <button type="button" className="press flex h-11 w-11 items-center justify-center rounded-lg bg-deck disabled:opacity-40" aria-label={`${p.kg}${u} 한 쌍 빼기`} disabled={p.pairs === null || p.pairs === 0} onClick={() => setPairs(i, Math.max(0, (p.pairs ?? 0) - 1))}><Minus size={16} aria-hidden /></button>
+              <input className="field num h-11 w-16 text-center" type="number" inputMode="numeric" min={0} max={20} aria-label={`${p.kg}${u} 보유 쌍 수`} placeholder="제한 없음"
                 value={p.pairs ?? ''} onChange={(e) => { const v = e.target.value; if (v === '') { setPairs(i, null); return; } const n = Math.floor(Number(v)); if (n >= 0 && n <= 20) setPairs(i, n); }} />
-              <button type="button" className="press flex h-11 w-11 items-center justify-center rounded-lg bg-deck disabled:opacity-40" aria-label={`${p.kg}kg 한 쌍 더하기`} disabled={p.pairs !== null && p.pairs >= 20} onClick={() => setPairs(i, (p.pairs ?? 0) + 1)}><Plus size={16} aria-hidden /></button>
+              <button type="button" className="press flex h-11 w-11 items-center justify-center rounded-lg bg-deck disabled:opacity-40" aria-label={`${p.kg}${u} 한 쌍 더하기`} disabled={p.pairs !== null && p.pairs >= 20} onClick={() => setPairs(i, (p.pairs ?? 0) + 1)}><Plus size={16} aria-hidden /></button>
               <span className="w-4 text-xs text-dust">쌍</span>
-              <button type="button" className="press flex h-11 w-11 items-center justify-center rounded-lg text-dust" aria-label={`${p.kg}kg 원판 목록에서 지우기`} onClick={() => save(stock.filter((_, j) => j !== i))}><X size={16} aria-hidden /></button>
+              <button type="button" className="press flex h-11 w-11 items-center justify-center rounded-lg text-dust" aria-label={`${p.kg}${u} 원판 목록에서 지우기`} onClick={() => save(stock.filter((_, j) => j !== i))}><X size={16} aria-hidden /></button>
             </span>
           </li>
         ))}
       </ul>
       <div className="mt-2 flex gap-1.5">
-        <input className="field num flex-1" type="number" inputMode="decimal" placeholder="다른 무게 추가(kg), 예: 0.5" value={kg} onChange={(e) => setKg(e.target.value)} />
+        <input className="field num flex-1" type="number" inputMode="decimal" placeholder={`다른 무게 추가(${u}), 예: ${lb ? 1.25 : 0.5}`} value={kg} onChange={(e) => setKg(e.target.value)} />
         <Chip className="!h-11 px-4" disabled={!kg} onClick={add}>추가</Chip>
       </div>
     </div>
@@ -220,14 +226,20 @@ export const SettingsScreen = () => {
 
       <SectionTitle>프로필</SectionTitle>
       <div className="rounded-xl bg-steel px-3 py-1">
-        <Row label={`체중 (현재 ${s.bodyweight ?? '미입력'}kg)`}>
-          <span className="flex gap-1.5"><input className="field num w-24 text-center" type="number" inputMode="decimal" value={bw} placeholder="kg" onChange={(e) => setBw(e.target.value)} /><Btn disabled={!bw} onClick={async () => { const n = Number(bw); if (!(n > 20 && n < 300)) { toast('체중 값을 확인하세요', 'error'); return; } const r = await run(() => ({ settings: { bodyweight: n } })); if (r.ok) setBw(''); }}>저장</Btn></span>
+        <Row label={`체중 (현재 ${s.bodyweight ? fmtW(s.bodyweight) : '미입력'})`}>
+          <span className="flex gap-1.5"><input className="field num w-24 text-center" type="number" inputMode="decimal" value={bw} placeholder={U()} onChange={(e) => setBw(e.target.value)} /><Btn disabled={!bw} onClick={async () => { const n = parseWeight(bw) ?? NaN; if (!(n > 20 && n < 300)) { toast('체중 값을 확인하세요', 'error'); return; } const r = await run(() => ({ settings: { bodyweight: n } })); if (r.ok) setBw(''); }}>저장</Btn></span>
         </Row>
         <Row label="대회 날짜">
           <input className="field num w-40" type="date" aria-label="대회 날짜" value={s.meetDate === undefined ? '2026-11-29' : s.meetDate ?? ''} onChange={(e) => void run(() => ({ settings: { meetDate: e.target.value || null } }))} />
         </Row>
+        <Row label="무게 단위">
+          <select className="field w-28" value={s.unit} aria-label="무게 단위" onChange={(e) => void run(() => ({ settings: { unit: e.target.value as 'kg' | 'lb' } }))}><option value="kg">kg</option><option value="lb">lb</option></select>
+        </Row>
+        {s.unit === 'lb' && <p className="-mt-1 pb-1 text-xs leading-[1.5] text-dust">기록은 kg로 저장하고 화면·입력·추천 반올림·원판 계산은 lb로 합니다. 언제든 다시 kg로 바꿀 수 있습니다.</p>}
         <Row label="바 무게">
-          <select className="field num w-24" value={s.barWeight} onChange={(e) => void run(() => ({ settings: { barWeight: Number(e.target.value) } }))}>{[20, 15, 10].map((n) => <option key={n} value={n}>{n}kg</option>)}</select>
+          {s.unit === 'lb'
+            ? <select className="field num w-24" value={s.barWeightLb ?? DEFAULT_BAR_LB} onChange={(e) => void run(() => ({ settings: { barWeightLb: Number(e.target.value) } }))}>{[45, 35, 33, 25].map((n) => <option key={n} value={n}>{n}lb</option>)}</select>
+            : <select className="field num w-24" value={s.barWeight} onChange={(e) => void run(() => ({ settings: { barWeight: Number(e.target.value) } }))}>{[20, 15, 10].map((n) => <option key={n} value={n}>{n}kg</option>)}</select>}
         </Row>
         <PlateStockEditor db={db} />
         <Row label="화면 테마">
@@ -264,13 +276,23 @@ export const SettingsScreen = () => {
           <div key={e.id} className="py-2 text-sm">
             <div className="truncate">{e.name}</div>
             <div className="mt-1.5 grid grid-cols-3 gap-1.5">
-              <select className="field num" value={e.increment} aria-label={`${e.name} 증량`} onChange={(ev) => void run(() => ({ put: { exercises: [{ ...e, increment: Number(ev.target.value) }] } }))}>
-                {[...new Set([0.5, 1, 1.25, 2, 2.5, 5, e.increment])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>증량 {n}</option>)}
-              </select>
-              <select className="field num" value={e.loadStep ?? ''} aria-label={`${e.name} 중량 단위`} onChange={(ev) => void run(() => ({ put: { exercises: [{ ...e, loadStep: ev.target.value === '' ? undefined : Number(ev.target.value) }] } }))}>
-                <option value="">단위 자동</option>
-                {[0.5, 1, 1.25, 2, 2.5, 5].map((n) => <option key={n} value={n}>단위 {n}</option>)}
-              </select>
+              {s.unit === 'lb' ? (<>
+                <select className="field num" value={e.incrementLb ?? lbStepFor(e.increment)} aria-label={`${e.name} 증량(lb)`} onChange={(ev) => void run(() => ({ put: { exercises: [{ ...e, incrementLb: Number(ev.target.value) }] } }))}>
+                  {[1, 2.5, 5, 10].map((n) => <option key={n} value={n}>증량 {n}lb</option>)}
+                </select>
+                <select className="field num" value={e.loadStepLb ?? ''} aria-label={`${e.name} 중량 단위(lb)`} onChange={(ev) => void run(() => ({ put: { exercises: [{ ...e, loadStepLb: ev.target.value === '' ? undefined : Number(ev.target.value) }] } }))}>
+                  <option value="">단위 자동</option>
+                  {[1, 2.5, 5, 10].map((n) => <option key={n} value={n}>단위 {n}lb</option>)}
+                </select>
+              </>) : (<>
+                <select className="field num" value={e.increment} aria-label={`${e.name} 증량`} onChange={(ev) => void run(() => ({ put: { exercises: [{ ...e, increment: Number(ev.target.value) }] } }))}>
+                  {[...new Set([0.5, 1, 1.25, 2, 2.5, 5, e.increment])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>증량 {n}kg</option>)}
+                </select>
+                <select className="field num" value={e.loadStep ?? ''} aria-label={`${e.name} 중량 단위`} onChange={(ev) => void run(() => ({ put: { exercises: [{ ...e, loadStep: ev.target.value === '' ? undefined : Number(ev.target.value) }] } }))}>
+                  <option value="">단위 자동</option>
+                  {[0.5, 1, 1.25, 2, 2.5, 5].map((n) => <option key={n} value={n}>단위 {n}kg</option>)}
+                </select>
+              </>)}
               <select className="field" value={e.roundingOverride ?? ''} aria-label={`${e.name} 반올림`} onChange={(ev) => void run(() => ({ put: { exercises: [{ ...e, roundingOverride: ev.target.value === '' ? undefined : ev.target.value as 'nearest' | 'floor' | 'ceil' }] } }))}>
                 <option value="">정책 따름</option>
                 {MODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}

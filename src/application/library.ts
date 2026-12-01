@@ -11,6 +11,9 @@ export interface ExerciseDraft {
   equipment: EquipmentType;
   increment: number;
   loadStep?: number;
+  /** lb 모드에서 입력한 증량·중량 단위(lb) */
+  incrementLb?: number;
+  loadStepLb?: number;
   repRange?: [number, number];
   primaryMuscles: string[];
   secondaryMuscles: string[];
@@ -38,6 +41,7 @@ export const saveExercise = (db: Db, d: ExerciseDraft, ctx: Ctx): Patch => {
   if (d.slotId && !allSlots(db).some((s) => s.id === d.slotId && s.categoryId === d.category)) fail('Slot이 Category와 맞지 않습니다');
   if (!(d.increment > 0 && d.increment <= 20)) fail('증량 단위를 확인하세요');
   if (d.loadStep !== undefined && !(d.loadStep > 0 && d.loadStep <= 20)) fail('중량 단위를 확인하세요');
+  for (const v of [d.incrementLb, d.loadStepLb]) if (v !== undefined && !(v > 0 && v <= 45)) fail('lb 단위를 확인하세요');
   if (d.repRange && !(d.repRange[0] >= 1 && d.repRange[1] >= d.repRange[0] && d.repRange[1] <= 50)) fail('반복수 범위를 확인하세요');
   if (![...d.primaryMuscles, ...d.secondaryMuscles].every((m) => MUSCLE_IDS.has(m))) fail('알 수 없는 근육입니다');
   if (!d.primaryMuscles.length) fail('주요 근육군을 하나 이상 고르세요');
@@ -54,7 +58,7 @@ export const saveExercise = (db: Db, d: ExerciseDraft, ctx: Ctx): Patch => {
   };
   const next: Exercise = {
     ...base, name, category: d.category, slotIds, equipment: d.equipment, increment: d.increment,
-    loadStep: d.loadStep, repRange: d.repRange, primaryMuscles: d.primaryMuscles, secondaryMuscles: d.secondaryMuscles.filter((m) => !d.primaryMuscles.includes(m)),
+    loadStep: d.loadStep, incrementLb: d.incrementLb, loadStepLb: d.loadStepLb, repRange: d.repRange, primaryMuscles: d.primaryMuscles, secondaryMuscles: d.secondaryMuscles.filter((m) => !d.primaryMuscles.includes(m)),
     unilateral: d.unilateral || undefined,
     // 원판 계산: 장비 유형이 바벨이면 바벨로 다룬다(고정 운동은 그대로)
     barbell: prev?.fixed ? base.barbell : d.equipment === 'barbell',

@@ -9,7 +9,7 @@ import { activeSession } from '../../application/session';
 import { armDayList } from '../../application/arm';
 import { fatigueReport } from '../../application/analysis';
 import { ensureWeeksFor, todayStr, useApp } from '../store';
-import { Badge, Btn, Chip, cx, Reveal, Sheet } from '../components';
+import { Badge, Btn, Chip, cx, fmtKg, Reveal, Sheet } from '../components';
 import { latestE1rm } from '../../application/recommend';
 
 export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }) => {
@@ -76,7 +76,7 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
             <div className="num-d text-[72px] leading-[68px] font-bold tracking-[-0.01em]">{dday === 0 ? '오늘' : dday}{dday > 0 && <span className="ml-1 text-[24px] font-semibold">일</span>}</div>
           </div>
           <dl className="text-right text-[12px] leading-[22px] text-dust">
-            {lifts.map((l) => <div key={l.ko} className="flex items-baseline justify-end gap-1.5"><dt>{l.ko}</dt><dd className="num-d text-[16px] text-chalk">{l.v === null ? '—' : Math.round(l.v * 2) / 2}</dd></div>)}
+            {lifts.map((l) => <div key={l.ko} className="flex items-baseline justify-end gap-1.5"><dt>{l.ko}</dt><dd className="num-d text-[16px] text-chalk">{l.v === null ? '—' : fmtKg(l.v)}</dd></div>)}
             <div className="text-[11px]">최근 e1RM</div>
           </dl>
         </section>

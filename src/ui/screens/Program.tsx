@@ -6,7 +6,7 @@ import { assignItem, slotOptions } from '../../application/slots';
 import { allSlots, CATEGORIES, slotById } from '../../domain/slots';
 import { addDays, fmtDateKo, weekStart, WEEKDAY_KO } from '../../engine/dates';
 import { run, toast, todayStr, useApp } from '../store';
-import { Badge, Btn, cx, Empty, SectionTitle, Sheet } from '../components';
+import { Badge, Btn, cx, Empty, incDisp, SectionTitle, Sheet, U } from '../components';
 
 const num = (v: string, fallback: number) => (v === '' || Number.isNaN(Number(v)) ? fallback : Number(v));
 
@@ -60,8 +60,9 @@ export const ProgramScreen = () => {
   const applyFrom = started ? addDays(weekStart(today), 7) : weekStart(db.settings.programStart ?? today);
   const save = async () => {
     if (!draft) return;
-    // 증량 단위는 운동 속성이라 운동에 저장한다
-    const exPut = Object.entries(incr).filter(([id, v]) => db.exercises[id] && db.exercises[id].increment !== v && v > 0).map(([id, v]) => ({ ...db.exercises[id], increment: v }));
+    // 증량 단위는 운동 속성이라 운동에 저장한다(lb 모드는 lb 증량)
+    const lbMode = db.settings.unit === 'lb';
+    const exPut = Object.entries(incr).filter(([id, v]) => db.exercises[id] && incDisp(db.exercises[id]) !== v && v > 0).map(([id, v]) => (lbMode ? { ...db.exercises[id], incrementLb: v } : { ...db.exercises[id], increment: v }));
     const r = await run((d, ctx) => { const p = saveProgramVersion(d, draft, note, ctx); return exPut.length ? { ...p, put: { ...p.put, exercises: exPut } } : p; });
     if (!r.ok) return;
     // 슬롯 처방의 선택 운동이 바뀌었으면 그 항목만 적용 주부터 바꾼다(지난 기록·진행은 그대로)
@@ -142,8 +143,8 @@ export const ProgramScreen = () => {
                       <option value="straight_linear">선형 증량</option>
                     </select>
                   </label>
-                  <label className="text-[11px] text-dust">증량 단위 kg
-                    <input className="field num mt-0.5" type="number" inputMode="decimal" step="any" value={incr[exId] ?? ex?.increment ?? ''} onChange={(e) => { setIncr({ ...incr, [exId]: Number(e.target.value) }); if (!draft) setDraft(resolved()); }} />
+                  <label className="text-[11px] text-dust">증량 단위 {U()}
+                    <input className="field num mt-0.5" type="number" inputMode="decimal" step="any" value={incr[exId] ?? (ex ? incDisp(ex) : '')} onChange={(e) => { setIncr({ ...incr, [exId]: Number(e.target.value) }); if (!draft) setDraft(resolved()); }} />
                   </label>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">

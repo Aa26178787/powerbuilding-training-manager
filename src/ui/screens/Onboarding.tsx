@@ -3,7 +3,8 @@ import { useState } from 'react';
 import type { ISODate } from '../../domain/types';
 import { addDays, fmtDateKo, isISODate, weekStart } from '../../engine/dates';
 import { requestPersist, run, todayStr, useApp } from '../store';
-import { Btn, cx } from '../components';
+import { Btn, cx, U } from '../components';
+import { parseWeight } from '../../domain/units';
 import { SEED_EXERCISES, SeedEditor } from './Settings';
 
 export const Onboarding = () => {
@@ -15,7 +16,7 @@ export const Onboarding = () => {
   const [bw, setBw] = useState('');
   if (!db) return null;
   const begin = async () => {
-    const n = bw === '' ? null : Number(bw);
+    const n = parseWeight(bw);
     const versions = Object.values(db.versions).map((v) => ({ ...v, effectiveFrom: weekStart(start) }));
     const r = await run(() => ({ put: { versions }, settings: { programStart: start, onboardingDone: true, ...(n && n > 20 && n < 300 ? { bodyweight: n } : {}) } }));
     if (r.ok) void requestPersist();
@@ -37,8 +38,14 @@ export const Onboarding = () => {
 
       <h2 className="mt-8 text-base font-bold">선택 입력</h2>
       <p className="text-sm text-dust">비워 두어도 됩니다. 기록이 없는 운동은 첫 세션에서 직접 중량을 정합니다.</p>
-      <label className="mt-3 block text-xs text-dust">현재 체중(kg). 딥스와 풀업 중량 계산에 씁니다
-        <input className="field num mt-1" type="number" inputMode="decimal" placeholder="예: 66.0" value={bw} onChange={(e) => setBw(e.target.value)} />
+      <div className="mt-3 flex items-center justify-between gap-2 text-sm">
+        <span>무게 단위</span>
+        <span className="flex gap-1.5" role="radiogroup" aria-label="무게 단위">
+          {(['kg', 'lb'] as const).map((u) => <button key={u} type="button" role="radio" aria-checked={db.settings.unit === u} onClick={() => void run(() => ({ settings: { unit: u } }))} className={cx('press h-11 w-16 rounded-lg border font-bold', db.settings.unit === u ? 'border-p15 bg-p15/15' : 'border-rail text-dust')}>{u}</button>)}
+        </span>
+      </div>
+      <label className="mt-3 block text-xs text-dust">현재 체중({U()}). 딥스와 풀업 중량 계산에 씁니다
+        <input className="field num mt-1" type="number" inputMode="decimal" placeholder={db.settings.unit === 'lb' ? '예: 145' : '예: 66.0'} value={bw} onChange={(e) => setBw(e.target.value)} />
       </label>
       <div className="mt-3 text-xs text-dust">최근 기록(중량, 반복, RPE). 칸을 벗어나면 저장됩니다</div>
       <div className="divide-y divide-rail rounded-xl bg-steel px-3">

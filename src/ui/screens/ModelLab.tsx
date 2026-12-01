@@ -4,7 +4,7 @@ import { fmtDateKo } from '../../engine/dates';
 import { FORMULA_VERSION, rtsPercent } from '../../engine/e1rm';
 import { coefficientEvaluation, lambdaFor, setCoefficientManually, setObservationOverride, updateLearningSettings } from '../../application/learning';
 import { ask, run, toast, useApp } from '../store';
-import { Badge, Btn, Empty, Row, SectionTitle } from '../components';
+import { Badge, Btn, Empty, fmtW, Row, SectionTitle } from '../components';
 import { LineChart } from '../charts';
 
 const f3 = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n.toFixed(3));
@@ -85,7 +85,7 @@ export const ModelLabScreen = () => {
                 </div>
                 {r.kind === 'observation' && rec && (
                   <>
-                    <div className="num mt-1 text-xs text-dust">관측 세트 {rec.obsLoad}kg × {rec.obsReps} @{rec.obsRpe}, 기준 e1RM {rec.refE1rm?.toFixed(1)}kg</div>
+                    <div className="num mt-1 text-xs text-dust">관측 세트 {fmtW(rec.obsLoad)} × {rec.obsReps} @{rec.obsRpe}, 기준 e1RM {fmtW(rec.refE1rm)}</div>
                     <div className="num mt-0.5 text-xs">예측 @{r.predModel?.toFixed(1)} (기본 @{r.predBaseline?.toFixed(1)}) → 실제 @{r.actualRpe}, 오차 {f2(r.errModel)}</div>
                     <div className="num mt-0.5 text-xs">k {f3(r.kPrev)} → {f3(r.kNext)} <span className="text-dust">(관측 k {f3(r.kObserved)}{r.kObservedClamped !== undefined && r.kObserved !== undefined && Math.abs(r.kObservedClamped - r.kObserved) > 1e-9 ? `, 제한 후 ${f3(r.kObservedClamped)}` : ''})</span></div>
                     <div className="mt-1.5 flex gap-1.5">

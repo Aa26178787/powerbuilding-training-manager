@@ -8,6 +8,7 @@ import { dismissToast, toast as showToast, todayStr, useApp } from './store';
 import { Btn, closeTopSheet, cx, Sheet } from './components';
 import { activeSession } from '../application/session';
 import { HomeScreen } from './screens/Home';
+import { setDisplayUnit } from '../domain/units';
 import { DayScreen } from './screens/Day';
 import { CalendarScreen } from './screens/Calendar';
 import { ArmScreen } from './screens/Arm';
@@ -102,6 +103,8 @@ export const App = () => {
 
   if (fatal) return <div className="mx-auto max-w-[520px] p-6"><h1 className="text-xl font-extrabold">앱을 시작할 수 없습니다</h1><p className="mt-2 text-sm">{fatal}</p></div>;
   if (!db) return <div className="p-6 text-sm text-dust">불러오는 중…</div>;
+  // 무게 표시 단위(저장은 kg)
+  setDisplayUnit(db.settings.unit === 'lb' ? 'lb' : 'kg');
   if (!db.settings.onboardingDone) return <Onboarding />;
 
   const go = (t: string, d?: ISODate) => {

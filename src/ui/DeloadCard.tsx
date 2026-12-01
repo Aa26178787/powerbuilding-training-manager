@@ -3,6 +3,7 @@ import type { Db, ISODate } from '../domain/types';
 import { applyDeload, cancelDeload, deloadState, triggerText } from '../application/deload';
 import { DELOAD } from '../engine/deload';
 import { fmtDateKo } from '../engine/dates';
+import { localizeKg } from '../domain/units';
 import { run, toast } from './store';
 import { Btn, Chip } from './components';
 
@@ -33,7 +34,7 @@ export const DeloadCard = ({ db, today, disabled }: { db: Db; today: ISODate; di
   return (
     <section aria-label="디로드 제안" className="-mx-3 mt-1 border-y border-p25/60 bg-p25/5 px-4 py-3 text-[13px] leading-[1.5]">
       <b className="font-semibold">디로드를 권합니다</b>
-      <ul className="mt-1 space-y-0.5 text-chalk/85">{st.triggers.map((t, i) => <li key={i}>{triggerText(db, t)}</li>)}</ul>
+      <ul className="mt-1 space-y-0.5 text-chalk/85">{st.triggers.map((t, i) => <li key={i}>{localizeKg(triggerText(db, t))}</li>)}</ul>
       <p className="mt-1.5 text-dust">적용하면 남은 7일 동안 {SUMMARY}. ARM은 바뀌지 않습니다.</p>
       <div className="mt-2 flex gap-2">
         <Btn className="flex-1" disabled={disabled} onClick={skip}>이번엔 넘기기</Btn>

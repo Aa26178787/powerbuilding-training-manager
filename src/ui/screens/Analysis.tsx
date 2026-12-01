@@ -6,10 +6,11 @@ import { DEFAULT_EXERCISES, MUSCLES, musclesOf } from '../../domain/defaults';
 import { addDays, addMonths, fmtDateKo, monthEnd, monthStart, weekStart } from '../../engine/dates';
 import { calculateAchievement } from '../../engine/achievement';
 import { movementVolume, slotAchievement } from '../../application/slots';
+import { dispNum, localizeKg } from '../../domain/units';
 import { movementName, slotById } from '../../domain/slots';
 import { exerciseTrend, fatigueReport, muscleVolume, weeklyAchievementTrend } from '../../application/analysis';
 import { run, toast, todayStr, useApp } from '../store';
-import { Btn, Chip, Empty, Row, SectionTitle, Sheet } from '../components';
+import { Btn, Chip, Empty, Row, SectionTitle, Sheet, U } from '../components';
 import { LineChart, StackedBars } from '../charts';
 
 const MUSCLE_KO = Object.fromEntries(MUSCLES);
@@ -136,12 +137,12 @@ export const AnalysisScreen = () => {
               <>
                 <div className="text-sm font-bold">추정 1RM{ex?.loadMode === 'bodyweight_plus' ? ' (체중 포함 부하)' : ''}</div>
                 <p className="mb-1 text-xs text-dust">세션의 대표 세트 기준. Top Set은 보수적 공식, 그 외는 반복·RPE 역산.</p>
-                <LineChart title="추정 1RM 추세" unit="kg" labels={trend.e1rm.map((p) => md(p.date))} hollow={trend.e1rm.map((p) => p.flagged)} series={[{ name: '추정 1RM', color: 'c1', values: trend.e1rm.map((p) => p.value) }]} />
+                <LineChart title="추정 1RM 추세" unit={U()} labels={trend.e1rm.map((p) => md(p.date))} hollow={trend.e1rm.map((p) => p.flagged)} series={[{ name: '추정 1RM', color: 'c1', values: trend.e1rm.map((p) => dispNum(p.value)) }]} />
               </>
             )}
             <div className="mt-3 text-sm font-bold">대표 세트 중량{ex?.loadMode === 'bodyweight_plus' ? ' (추가 중량)' : ''}</div>
-            <LineChart title="대표 세트 중량 추세" unit="kg" labels={trend.load.map((p) => md(p.date))} hollow={trend.load.map((p) => p.flagged)} series={[{ name: '중량', color: 'c2', values: trend.load.map((p) => p.value) }]} />
-            <p className="text-xs text-dust">최근: {trend.load[trend.load.length - 1].label}</p>
+            <LineChart title="대표 세트 중량 추세" unit={U()} labels={trend.load.map((p) => md(p.date))} hollow={trend.load.map((p) => p.flagged)} series={[{ name: '중량', color: 'c2', values: trend.load.map((p) => dispNum(p.value)) }]} />
+            <p className="text-xs text-dust">최근: {localizeKg(trend.load[trend.load.length - 1].label)}</p>
           </>
         )}
         {ex && ex.role !== 'arm' && <Btn className="mt-3 w-full" onClick={() => setEditEx(ex)}>이 운동의 근육군 가중치 편집</Btn>}

@@ -29,6 +29,9 @@ export interface Exercise {
   roundingOverride?: 'nearest' | 'floor' | 'ceil';
   /** 사용 가능한 중량 단위(kg). 증량 단위(increment)와 별개. 비우면 increment */
   loadStep?: number;
+  /** lb 모드 증량·중량 단위(lb). 비우면 kg 값에 맞는 lb 단위(2.5kg → 5lb) */
+  incrementLb?: number;
+  loadStepLb?: number;
   /** bodyweight_plus: 체중 + 추가 중량(딥스·풀업). weight 필드는 추가 중량만 저장 */
   loadMode: 'external' | 'bodyweight_plus';
   barbell: boolean;
@@ -442,7 +445,12 @@ export interface AuditEvent {
 
 export interface Settings {
   timezone: string;
-  unit: 'kg';
+  /** 표시·입력·반올림 단위. 저장은 항상 kg */
+  unit: 'kg' | 'lb';
+  /** lb 모드의 바 무게(lb), 원판 종류(lb), 보유 수량 */
+  barWeightLb?: number;
+  platesLb?: number[];
+  plateStockLb?: { kg: number; pairs: number | null }[];
   bodyweight: number | null;
   barWeight: number;
   /** 보유 원판(kg, 한쪽에 끼울 수 있는 종류) */
