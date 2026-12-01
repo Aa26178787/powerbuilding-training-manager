@@ -1,10 +1,10 @@
 // 오늘 루틴: 운동마다 세트 표(# · 이전 · kg · 회 · RPE · ✓)로 기록한다.
 // 레퍼런스: Strong/Hevy의 세트 줄 + 체크, 지난 기록 열, 체크 후 휴식 타이머 자동 시작.
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { m } from 'motion/react';
 import { Check, ChevronLeft, ChevronRight, Ellipsis, Flag, Minus, Play, Plus, SkipForward, Timer, Undo2, X } from 'lucide-react';
-import type { Db, ISODate, IssueFlag, PerformedSet, PlannedSet, Side } from '../../domain/types';
+import type { Db, Exercise, ISODate, IssueFlag, PerformedSet, PlannedSet, Side } from '../../domain/types';
 import { addDays, fmtDateKo, weekdayOf } from '../../engine/dates';
 import { plateBreakdown, roundingNote, ROUNDING_KO } from '../../engine/rounding';
 import { calibrateInitialLoad, CONFIDENCE_KO, LOAD_UNIT_KO, METHOD_KO } from '../../engine/initialLoad';
@@ -22,7 +22,7 @@ import { armDayList, assignArmDay, fillArmMissing, videoCategoryFor } from '../.
 import { DeloadCard } from '../DeloadCard';
 import { ensureWeeksFor, haptic, run, toast, todayStr, useApp } from '../store';
 import { Badge, Btn, Chip, cx, fmtKg, fmtW, incDisp, PLATE_COLOR, plateKey, Reveal, RpePicker, Sheet, Stepper, U } from '../components';
-import { DEFAULT_PLATES_LB, dispNum, displayUnit, localizeKg, parseWeight, weightInput } from '../../domain/units';
+import { DEFAULT_PLATES_LB, dispNum, localizeKg, parseWeight, unitOfEx, weightInput, type WeightUnit } from '../../domain/units';
 
 const FLAG_KO: Record<IssueFlag, string> = {
   equipment_failure: '장비 문제', grip_slip: '그립 미끄러짐', j_cup_collision: 'J컵 충돌', unusual_shoes: '평소와 다른 신발',
@@ -42,9 +42,9 @@ const SIDE_KO: Record<Side, string> = { L: '왼팔', R: '오른팔', both: '양�
 const justDone = new Set<string>();
 
 const repsOf = (p: { reps?: number; seconds?: number }) => (p.seconds ? `${p.seconds}초` : `${p.reps ?? '-'}`);
-const short = (p: PerformedSet) => `${p.weight === null ? '' : `${fmtKg(p.weight)}×`}${repsOf(p)}${p.rpe !== undefined ? `@${p.rpe}` : ''}`;
-const perfText = (p: PerformedSet): string =>
-  `${p.side && p.side !== 'both' ? `${SIDE_KO[p.side]} ` : ''}${p.weight === null ? '' : `${fmtKg(p.weight)}${U()} × `}${p.seconds ? `${p.seconds}초` : `${p.reps ?? '-'}회`}${p.rpe !== undefined ? ` @${p.rpe}` : ''}`;
+const short = (p: PerformedSet, u?: WeightUnit) => `${p.weight === null ? '' : `${fmtKg(p.weight, u)}×`}${repsOf(p)}${p.rpe !== undefined ? `@${p.rpe}` : ''}`;
+const perfText = (p: PerformedSet, u?: WeightUnit): string =>
+  `${p.side && p.side !== 'both' ? `${SIDE_KO[p.side]} ` : ''}${p.weight === null ? '' : `${fmtKg(p.weight, u)}${U(u)} × `}${p.seconds ? `${p.seconds}초` : `${p.reps ?? '-'}회`}${p.rpe !== undefined ? ` @${p.rpe}` : ''}`;
 const targetReps = (s: PlannedSet) => (s.seconds ? `${s.seconds}초` : s.reps ? `${s.reps}` : s.repMin ? `${s.repMin}-${s.repMax}` : '');
 const targetRpe = (s: PlannedSet) => (s.targetRpe !== undefined ? `${s.targetRpe}${s.targetRpeMax && s.targetRpeMax !== s.targetRpe ? `-${s.targetRpeMax}` : ''}` : '');
 
@@ -65,10 +65,10 @@ const prescriptionText = (g: DayGroupView): string => {
 };
 
 /** 같은 기록이 이어지면 묶어서 한 줄 요약: "150×5@8 · 142.5×5@7 ×3" */
-const summarize = (perfs: PerformedSet[]): string => {
+const summarize = (perfs: PerformedSet[], u?: WeightUnit): string => {
   const parts: { t: string; n: number }[] = [];
   for (const p of perfs) {
-    const t = `${p.side && p.side !== 'both' ? (p.side === 'L' ? '왼 ' : '오 ') : ''}${short(p)}`;
+    const t = `${p.side && p.side !== 'both' ? (p.side === 'L' ? '왼 ' : '오 ') : ''}${short(p, u)}`;
     const last = parts[parts.length - 1];
     if (last && last.t === t) last.n += 1; else parts.push({ t, n: 1 });
   }
@@ -90,14 +90,16 @@ const FlagPicker = ({ flags, onChange }: { flags: IssueFlag[]; onChange: (f: Iss
 const RecordSheet = ({ t, onClose }: { t: EditTarget; onClose: () => void }) => {
   const p = t.perf;
   const isStatic = p ? p.seconds !== undefined : !!t.group.sets[0]?.seconds;
-  const [weight, setWeight] = useState(weightInput(p?.weight));
+  const { db } = useApp();
+  const eu = unitOfEx(t.group.exercise, db?.settings ?? { unit: 'kg' });
+  const [weight, setWeight] = useState(weightInput(p?.weight, eu));
   const [reps, setReps] = useState(String(p?.reps ?? p?.seconds ?? ''));
   const [rpe, setRpe] = useState<number | null>(p?.rpe ?? null);
   const [flags, setFlags] = useState<IssueFlag[]>(p?.flags ?? []);
   const [note, setNote] = useState(p?.note ?? '');
-  const inc = incDisp(t.group.exercise);
+  const inc = incDisp(t.group.exercise, eu);
   const save = async () => {
-    const w = parseWeight(weight);
+    const w = parseWeight(weight, eu);
     const n = Number(reps);
     const body = { weight: w, rpe: rpe ?? undefined, flags, note: note || undefined, ...(isStatic ? { seconds: n } : { reps: n }) };
     const r = p
@@ -118,7 +120,7 @@ const RecordSheet = ({ t, onClose }: { t: EditTarget; onClose: () => void }) => 
     >
       <div className="space-y-3">
         {p?.side && p.side !== 'both' && <div className="text-sm text-dust">{SIDE_KO[p.side]} 기록</div>}
-        <Stepper label={t.group.exercise.loadMode === 'bodyweight_plus' ? '추가 중량' : '중량'} unit={U()} value={weight} onChange={setWeight} steps={[inc]} />
+        <Stepper label={t.group.exercise.loadMode === 'bodyweight_plus' ? '추가 중량' : '중량'} unit={U(eu)} value={weight} onChange={setWeight} steps={[inc]} />
         <Stepper label={isStatic ? '유지 시간' : '반복수'} unit={isStatic ? '초' : '회'} value={reps} onChange={setReps} steps={[1]} decimal={false} />
         <RpePicker value={rpe} onChange={setRpe} />
         <div><div className="mb-1 text-[11px] text-dust">이상 태그. 표시한 세트는 진행 판정과 계수 학습에서 뺄 수 있습니다</div><FlagPicker flags={flags} onChange={setFlags} /></div>
@@ -132,7 +134,7 @@ const RecordSheet = ({ t, onClose }: { t: EditTarget; onClose: () => void }) => 
 /* ---------- 세트 표 공통 ---------- */
 
 /** 처방·추천 안내 한 줄. 감량 권고면 왼쪽 빨강 띠 */
-const Advice = ({ sug, onStop, openCount, disabled }: { sug: Suggestion; onStop: () => void; openCount: number; disabled: boolean }) => {
+const Advice = ({ sug, onStop, openCount, disabled, u }: { sug: Suggestion; onStop: () => void; openCount: number; disabled: boolean; u: WeightUnit }) => {
   const [why, setWhy] = useState(false);
   if (!sug.message) return null;
   const b = sug.basis;
@@ -140,10 +142,10 @@ const Advice = ({ sug, onStop, openCount, disabled }: { sug: Suggestion; onStop:
   if (sug.method) rows.push(['산출 방법', METHOD_KO[sug.method]]);
   if (sug.confidence) rows.push(['추천 신뢰도', CONFIDENCE_KO[sug.confidence]]);
   if (b?.baseExercise) rows.push(['기준 운동', b.baseExercise]);
-  if (b?.e1rm !== undefined) rows.push(['사용한 e1RM', fmtW(b.e1rm)]);
+  if (b?.e1rm !== undefined) rows.push(['사용한 e1RM', fmtW(b.e1rm, u)]);
   if (b?.kBase !== undefined) rows.push(['환산계수', `k_base ${b.kBase} × k ${(b.kIndividual ?? 1).toFixed(3)}`]);
   if (b) rows.push(['목표', `${b.targetReps}회 @${b.targetRpe}`]);
-  if (sug.round && sug.load !== null) rows.push(['반올림', `${ROUNDING_KO[sug.round.mode]}, ${fmtW(sug.round.step)} 단위`]);
+  if (sug.round && sug.load !== null) rows.push(['반올림', `${ROUNDING_KO[sug.round.mode]}, ${fmtW(sug.round.step, u)} 단위`]);
   rows.push(['개인화 보정', sug.personalized ? '적용' : '없음']);
   if (sug.kind === 'progression') rows.push(['Fast-track', sug.fastTrack ? '적용' : '아님']);
   return (
@@ -152,12 +154,12 @@ const Advice = ({ sug, onStop, openCount, disabled }: { sug: Suggestion; onStop:
         <div className="min-w-0 flex-1">
           {sug.load !== null && (
             <div className="flex items-baseline gap-2 text-[13px] leading-none font-semibold">
-              <span>추천 <span className="num-d text-[18px]">{fmtKg(sug.load)}</span>{U()}</span>
+              <span>추천 <span className="num-d text-[18px]">{fmtKg(sug.load, u)}</span>{U(u)}</span>
               {sug.confidence && <span className="text-[11px] font-normal text-dust">{CONFIDENCE_KO[sug.confidence]}</span>}
             </div>
           )}
-          {sug.round && sug.load !== null && <div className="num mt-1 text-[11.5px] text-dust">{localizeKg(roundingNote(sug.round.raw, sug.load, sug.round.mode, sug.round.step))}</div>}
-          <p className={cx('text-[12.5px] leading-[1.45]', sug.load !== null && 'mt-1', sug.action === 'decrease' ? 'text-p25' : 'text-dust')}>{localizeKg(sug.message)}</p>
+          {sug.round && sug.load !== null && <div className="num mt-1 text-[11.5px] text-dust">{localizeKg(roundingNote(sug.round.raw, sug.load, sug.round.mode, sug.round.step), u)}</div>}
+          <p className={cx('text-[12.5px] leading-[1.45]', sug.load !== null && 'mt-1', sug.action === 'decrease' ? 'text-p25' : 'text-dust')}>{localizeKg(sug.message, u)}</p>
         </div>
         {(rows.length > 2 || sug.detail) && <Chip onClick={() => setWhy(!why)} aria-expanded={why}>{why ? '접기' : '근거'}</Chip>}
       </div>
@@ -293,6 +295,24 @@ const SetStrip = ({ g, date, activeId, onEdit, labelOf, valueOf }: {
   </ol>
 );
 
+/** 이 운동만 kg·lb 바꾸기. 설정 단위와 같아지면 운동별 지정을 지운다(저장은 항상 kg) */
+const UnitToggle = ({ db, ex, disabled }: { db: Db; ex: Exercise; disabled?: boolean }) => {
+  const cur = unitOfEx(ex, db.settings);
+  const set = (u: WeightUnit) => {
+    if (u === cur) return;
+    const { unit: _drop, ...rest } = ex; void _drop;
+    void run(() => ({ put: { exercises: [u === (db.settings.unit === 'lb' ? 'lb' : 'kg') ? rest : { ...rest, unit: u }] } }));
+  };
+  return (
+    <span role="radiogroup" aria-label={`${ex.name} 무게 단위`} className="inline-flex rounded-lg bg-deck p-0.5">
+      {(['kg', 'lb'] as const).map((u) => (
+        <button key={u} type="button" role="radio" aria-checked={cur === u} disabled={disabled} onClick={() => set(u)}
+          className={cx('hit h-7 min-w-10 rounded-md px-2 text-[12px] font-semibold', cur === u ? 'bg-chalk text-iron' : 'text-dust')}>{u}</button>
+      ))}
+    </span>
+  );
+};
+
 /** 파워빌딩 운동 입력 구역 */
 /** 기록이 없을 때: 가벼운 세트 하나로 시작 중량을 정한다 */
 type Calib = { load: number | null; raw: number; e1rm: number; inputs: Record<string, unknown> };
@@ -302,7 +322,8 @@ const CalibratePanel = ({ db, g, date, sug, disabled, onUse }: { db: Db; g: DayG
   const bw = bwPlus ? bodyweightFor(db, date) : 0;
   const target = { reps: sug.basis?.targetReps ?? 5, rpe: sug.basis?.targetRpe ?? 7.5 };
   const step = stepOf(db, g.exercise); const mode = modeOf(db, g.exercise, 'start');
-  const wKg = parseWeight(w);
+  const eu = unitOfEx(g.exercise, db.settings);
+  const wKg = parseWeight(w, eu);
   const ready = wKg !== null && Number(r) > 0 && e !== null && (!bwPlus || !!bw);
   const res = ready ? calibrateInitialLoad({ warmup: { weight: wKg as number, reps: Number(r), rpe: e! }, target, increment: step, rounding: mode, bodyweight: bw ?? 0 }) : null;
   return (
@@ -311,7 +332,7 @@ const CalibratePanel = ({ db, g, date, sug, disabled, onUse }: { db: Db; g: DayG
       <p className="mt-0.5 text-[11.5px] leading-[1.45] text-dust">한 세트를 해 보고 중량·반복·RPE를 넣으면 {target.reps}회 @{target.rpe} 중량을 계산합니다. 이 세트는 기록에 남지 않습니다.</p>
       {bwPlus && !bw && <p className="mt-1 text-[11.5px] text-p25">맨 위에서 오늘 체중을 먼저 넣으세요.</p>}
       <div className="mt-2 grid grid-cols-2 gap-2">
-        <label className="text-[11px] text-dust">{bwPlus ? '추가 중량' : '중량'} {U()}
+        <label className="text-[11px] text-dust">{bwPlus ? '추가 중량' : '중량'} {U(eu)}
           <input className="num-d mt-0.5 h-10 w-full rounded-md bg-iron text-center text-[20px] font-bold outline-none" type="number" inputMode="decimal" step="any" value={w} disabled={disabled} onChange={(x) => setW(x.target.value)} />
         </label>
         <label className="text-[11px] text-dust">반복
@@ -323,7 +344,7 @@ const CalibratePanel = ({ db, g, date, sug, disabled, onUse }: { db: Db; g: DayG
         <div className="mt-2 flex items-center gap-3">
           <div className="num min-w-0 flex-1 text-[12px] text-dust">
             {res.assistNeeded ? <span className="text-p25">체중만으로도 무겁습니다. 보조를 쓰세요.</span>
-              : <>e1RM {fmtW(res.e1rm)}, {localizeKg(roundingNote(Math.max(res.raw, wKg ?? 0), res.rounded ?? 0, mode, step))}</>}
+              : <>e1RM {fmtW(res.e1rm, eu)}, {localizeKg(roundingNote(Math.max(res.raw, wKg ?? 0), res.rounded ?? 0, mode, step), eu)}</>}
           </div>
           {!res.assistNeeded && <Btn disabled={disabled} onClick={() => onUse({ load: res.rounded, raw: res.raw, e1rm: res.e1rm, inputs: { warmup: { weight: wKg, reps: Number(r), rpe: e }, target, bodyweight: bw, step, rounding: mode, formulaVersion: res.formulaVersion } })}>이 중량으로 시작</Btn>}
         </div>
@@ -343,10 +364,11 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
   const prevFor = (s: PlannedSet) => prev.filter((p) => p.type === s.type)[g.sets.filter((x) => x.type === s.type).indexOf(s)];
   const doneHere = Object.values(g.performed).flat().sort((a, b) => a.performedAt.localeCompare(b.performedAt));
   const lastHere = doneHere[doneHere.length - 1];
-  const inc = incDisp(g.exercise);
+  const wu = unitOfEx(g.exercise, db.settings);
+  const inc = incDisp(g.exercise, wu);
   const initW = sug?.load ?? lastHere?.weight ?? (active ? prevFor(active)?.weight : null) ?? null;
   const initR = active ? (active.seconds ?? active.reps ?? lastHere?.reps ?? active.repMax ?? '') : '';
-  const [weight, setWeight] = useState(weightInput(initW));
+  const [weight, setWeight] = useState(weightInput(initW, wu));
   const [reps, setReps] = useState(String(initR));
   const [rpe, setRpe] = useState<number | null>(null);
   const [flags, setFlags] = useState<IssueFlag[]>([]);
@@ -357,13 +379,12 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
   const [assist, setAssist] = useState<'band' | 'machine' | null>(null);
   // 다음 세트로 넘어가거나 추천값이 바뀌면 새로 채운다(같은 세트 안에서 고친 값은 유지)
   useEffect(() => {
-    setWeight(weightInput(initW)); setReps(String(initR)); setRpe(null); setFlags([]); setShowFlags(false); setReason(null); setCalib(null);
+    setWeight(weightInput(initW, wu)); setReps(String(initR)); setRpe(null); setFlags([]); setShowFlags(false); setReason(null); setCalib(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active?.id, sug?.load, g.exercise.id]);
+  }, [active?.id, sug?.load, g.exercise.id, wu]);
   // 입력칸은 표시 단위, 저장·계산은 kg
-  const w = parseWeight(weight);
+  const w = parseWeight(weight, wu);
   const wDisp = weight === '' ? null : Number(weight);
-  const wu = displayUnit();
   const setup = plateUnitSetup(g.exercise, db.settings);
   // 원판 계산은 표시 단위의 원판·바로(lb 모드는 45lb 바와 lb 원판)
   const plates = setup && wDisp !== null && wDisp > 0 ? plateBreakdown(wDisp, setup.base, setup.plates, setup.stock) : null;
@@ -376,7 +397,7 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
   const open = g.sets.filter((s) => s.status === 'planned');
   const bumpW = (d: number) => setWeight(String(Math.max(0, Math.round(((Number(weight) || 0) + d) * 1000) / 1000)));
   const recLoad = calib ? calib.load : sug?.load ?? null;
-  const edited = w !== null && recLoad !== null && dispNum(w) !== dispNum(recLoad);
+  const edited = w !== null && recLoad !== null && dispNum(w, wu) !== dispNum(recLoad, wu);
   const unitLbl = g.exercise.loadUnit && g.exercise.loadUnit !== 'total' ? LOAD_UNIT_KO[g.exercise.loadUnit] : null;
   const bumpR = (d: number) => setReps(String(Math.max(0, (Number(reps) || 0) + d)));
 
@@ -426,7 +447,8 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
           )}
           {g.exercise.loadMode === 'bodyweight_plus' && !belt && <div className="text-center text-[12px] text-dust">{assist ? `보조(${assist === 'band' ? '밴드' : '머신'}) 사용, 중량은 0으로` : '추가 중량(벨트에 다는 무게)'}</div>}
           {unitLbl && <div className="text-center text-[12px] text-dust">{unitLbl} 기준</div>}
-          <div className="mt-2.5"><BigNumber value={weight} onChange={setWeight} onStep={bumpW} step={inc} unit={wu} label={`${labelOf(active)} 중량`} disabled={disabled} /></div>
+          <div className="mt-2 flex justify-end"><UnitToggle db={db} ex={g.exercise} disabled={disabled} /></div>
+          <div className="mt-1"><BigNumber value={weight} onChange={setWeight} onStep={bumpW} step={inc} unit={wu} label={`${labelOf(active)} 중량`} disabled={disabled} /></div>
           <div className="mx-auto mt-1 max-w-[220px]"><BigNumber value={reps} onChange={setReps} onStep={bumpR} step={1} unit={unit} label={`${labelOf(active)} ${active.seconds ? '유지 시간' : '반복수'}`} size="md" disabled={disabled} /></div>
           <div className="mt-3"><RpeCells value={rpe} onChange={setRpe} lo={active.targetRpe} hi={active.targetRpeMax} cap={active.rpeCap} disabled={disabled} /></div>
           {rpe !== null && rpe > active.rpeCap
@@ -445,21 +467,21 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
           )}
           {edited && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] text-dust">
-              <span className="w-full">추천 {fmtW(recLoad!)}에서 바꾼 이유(선택)</span>
+              <span className="w-full">추천 {fmtW(recLoad!, wu)}에서 바꾼 이유(선택)</span>
               {EDIT_REASONS.map((x) => <Chip key={x} className={cx(reason === x && '!bg-chalk !text-iron')} aria-pressed={reason === x} onClick={() => setReason(reason === x ? null : x)}>{x}</Chip>)}
             </div>
           )}
         </div>
       )}
       {focused && active && sug?.needsCalibration && doneHere.length === 0 && !calib && <CalibratePanel db={db} g={g} date={date} sug={sug} disabled={disabled} onUse={(c) => { setCalib(c); if (c.load !== null) setWeight(String(c.load)); }} />}
-      {focused && calib && <p className="num mt-2 text-[12px] text-dust">가벼운 세트로 정한 시작 중량 {calib.load === null ? '-' : fmtW(calib.load)} (e1RM {fmtW(calib.e1rm)}, 추정치) <button className="hit ml-1 underline-offset-2 text-chalk" onClick={() => setCalib(null)}>다시</button></p>}
-      <SetStrip g={g} date={date} activeId={focused ? active?.id : undefined} onEdit={onEdit} labelOf={labelOf} valueOf={(perf) => short(perf[0])} />
-      {focused && sug && sug.kind !== 'none' && <Advice sug={sug} onStop={stopRest} openCount={open.length} disabled={disabled} />}
-      {focused && sug?.kind === 'none' && sug.message && !(sug.needsCalibration && doneHere.length === 0) && <p className="mt-2.5 text-[12.5px] leading-[1.45] text-dust">{sug.message}</p>}
-      {g.extras.length > 0 && <div className="num mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-dust"><span>계획 외 세트</span>{g.extras.map((p) => <Chip key={p.id} onClick={() => onEdit({ perf: p, group: g, date })}>{short(p)}</Chip>)}</div>}
+      {focused && calib && <p className="num mt-2 text-[12px] text-dust">가벼운 세트로 정한 시작 중량 {calib.load === null ? '-' : fmtW(calib.load, wu)} (e1RM {fmtW(calib.e1rm, wu)}, 추정치) <button className="hit ml-1 underline-offset-2 text-chalk" onClick={() => setCalib(null)}>다시</button></p>}
+      <SetStrip g={g} date={date} activeId={focused ? active?.id : undefined} onEdit={onEdit} labelOf={labelOf} valueOf={(perf) => short(perf[0], wu)} />
+      {focused && sug && sug.kind !== 'none' && <Advice sug={sug} onStop={stopRest} openCount={open.length} disabled={disabled} u={wu} />}
+      {focused && sug?.kind === 'none' && sug.message && !(sug.needsCalibration && doneHere.length === 0) && <p className="mt-2.5 text-[12.5px] leading-[1.45] text-dust">{localizeKg(sug.message, wu)}</p>}
+      {g.extras.length > 0 && <div className="num mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-dust"><span>계획 외 세트</span>{g.extras.map((p) => <Chip key={p.id} onClick={() => onEdit({ perf: p, group: g, date })}>{short(p, wu)}</Chip>)}</div>}
       {focused && active && (
         <ActionBar onClick={complete} disabled={disabled || busy || reps === '' || (weight === '' && g.exercise.loadMode !== 'bodyweight_plus')}>
-          {weight === '' && g.exercise.loadMode !== 'bodyweight_plus' ? '중량을 넣으세요' : <>{labelOf(active)} 기록 <span className="num-d text-[19px] font-semibold">{weight === '' ? '' : `${fmtKg(w)}${wu} × `}{reps || '?'}{unit === '초' ? '초' : ''}{rpe !== null ? ` @${rpe}` : ''}</span></>}
+          {weight === '' && g.exercise.loadMode !== 'bodyweight_plus' ? '중량을 넣으세요' : <>{labelOf(active)} 기록 <span className="num-d text-[19px] font-semibold">{weight === '' ? '' : `${fmtKg(w, wu)}${wu} × `}{reps || '?'}{unit === '초' ? '초' : ''}{rpe !== null ? ` @${rpe}` : ''}</span></>}
         </ActionBar>
       )}
     </div>
@@ -471,16 +493,24 @@ const ArmTable = ({ db, g, date, focused, disabled, onEdit }: {
   db: Db; g: DayGroupView; date: ISODate; focused: boolean; disabled: boolean; onEdit: (t: EditTarget) => void;
 }) => {
   const separate = db.settings.armSideMode === 'separate';
+  const eu = unitOfEx(g.exercise, db.settings);
   const history = lastSessionSets(db, g.exercise.id, date, armVariantKey(db, g.instance.id));
   const prevW = (side: Side) => history.find((p) => p.side === side || p.side === 'both')?.weight;
   const active = g.sets.find((s) => s.status === 'planned');
-  const [left, setLeft] = useState(weightInput(prevW('L')));
-  const [right, setRight] = useState(weightInput(prevW('R')));
+  const [left, setLeft] = useState(weightInput(prevW('L'), eu));
+  const [right, setRight] = useState(weightInput(prevW('R'), eu));
+  // 단위를 바꾸면 입력해 둔 값도 새 단위로 환산
+  const prevEu = useRef(eu);
+  useEffect(() => {
+    if (prevEu.current === eu) return;
+    const from = prevEu.current; prevEu.current = eu;
+    setLeft((v) => weightInput(parseWeight(v, from), eu)); setRight((v) => weightInput(parseWeight(v, from), eu));
+  }, [eu]);
   const [reps, setReps] = useState(String(active?.seconds ?? active?.reps ?? ''));
   const [rpe, setRpe] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const isStatic = !!g.sets[0]?.seconds;
-  const num = (v: string): number | null => parseWeight(v);
+  const num = (v: string): number | null => parseWeight(v, eu);
   const complete = async () => {
     if (!active || busy) return;
     setBusy(true);
@@ -506,7 +536,7 @@ const ArmTable = ({ db, g, date, focused, disabled, onEdit }: {
       <span className="block text-[11px] text-dust">{label}</span>
       <span className="flex items-baseline justify-center gap-1">
         <input className="num-d h-12 w-full min-w-0 rounded-lg bg-iron text-center text-[32px] font-bold leading-none outline-none placeholder:text-knurl" placeholder="0" type="number" inputMode="decimal" step="any" aria-label={`${label} 중량`} value={value} disabled={disabled} onChange={(e) => set(e.target.value)} onFocus={(e) => e.target.select()} />
-        <span className="shrink-0 text-[13px] text-dust">{U()}</span>
+        <span className="shrink-0 text-[13px] text-dust">{U(eu)}</span>
       </span>
     </label>
   );
@@ -514,6 +544,7 @@ const ArmTable = ({ db, g, date, focused, disabled, onEdit }: {
     <div>
       {focused && active && (
         <div className="mt-3">
+          <div className="mb-1.5 flex justify-end"><UnitToggle db={db} ex={g.exercise} disabled={disabled} /></div>
           <div className="flex gap-3">{kgField(separate ? '왼팔' : '중량', left, setLeft)}{separate && kgField('오른팔', right, setRight)}</div>
           <div className="mx-auto mt-2 max-w-[220px]"><BigNumber value={reps} onChange={setReps} onStep={(d) => setReps(String(Math.max(0, (Number(reps) || 0) + d)))} step={1} unit={isStatic ? '초' : '회'} label={`${idx + 1}세트 ${isStatic ? '유지 시간' : '반복수'}`} size="md" disabled={disabled} /></div>
           <div className="mt-3"><RpeCells value={rpe} onChange={setRpe} lo={active.targetRpe} hi={active.targetRpeMax} disabled={disabled} /></div>
@@ -524,10 +555,10 @@ const ArmTable = ({ db, g, date, focused, disabled, onEdit }: {
           </div>
         </div>
       )}
-      <SetStrip g={g} date={date} activeId={focused ? active?.id : undefined} onEdit={onEdit} labelOf={labelOf} valueOf={(perf) => summarize(perf)} />
+      <SetStrip g={g} date={date} activeId={focused ? active?.id : undefined} onEdit={onEdit} labelOf={labelOf} valueOf={(perf) => summarize(perf, eu)} />
       {focused && active && (
         <ActionBar onClick={complete} disabled={disabled || busy || reps === ''}>
-          {idx + 1}세트 기록 <span className="num-d text-[19px] font-semibold">{left === '' && right === '' ? '중량 없이' : separate ? `왼 ${left || '-'} 오 ${right || '-'}${U()}` : `${left}${U()}`} × {reps || '?'}{isStatic ? '초' : ''}{rpe !== null ? ` @${rpe}` : ''}</span>
+          {idx + 1}세트 기록 <span className="num-d text-[19px] font-semibold">{left === '' && right === '' ? '중량 없이' : separate ? `왼 ${left || '-'} 오 ${right || '-'}${U(eu)}` : `${left}${U(eu)}`} × {reps || '?'}{isStatic ? '초' : ''}{rpe !== null ? ` @${rpe}` : ''}</span>
         </ActionBar>
       )}
     </div>
@@ -559,7 +590,7 @@ const EquipmentForm = ({ db, exerciseId, disabled }: { db: Db; exerciseId: strin
   const eq = db.exStates[exerciseId]?.equipment;
   const [id, setId] = useState(eq?.id ?? ''); const [pin, setPin] = useState(eq?.pinStep ? String(eq.pinStep) : ''); const [note, setNote] = useState(eq?.note ?? '');
   const save = async () => {
-    const r = await run((d, ctx) => setEquipment(d, exerciseId, id || pin || note ? { id: id || undefined, unit: displayUnit(), pinStep: pin ? Number(pin) : undefined, note: note || undefined } : undefined, ctx));
+    const r = await run((d, ctx) => setEquipment(d, exerciseId, id || pin || note ? { id: id || undefined, unit: unitOfEx(db.exercises[exerciseId], db.settings), pinStep: pin ? Number(pin) : undefined, note: note || undefined } : undefined, ctx));
     if (r.ok) toast('장비 정보를 저장했습니다');
   };
   return (
@@ -567,7 +598,7 @@ const EquipmentForm = ({ db, exerciseId, disabled }: { db: Db; exerciseId: strin
       <div className="text-xs text-dust">장비 정보(헬스장·기구가 바뀌면 중량이 달라질 수 있어 함께 남깁니다)</div>
       <div className="mt-1.5 grid grid-cols-2 gap-1.5">
         <input className="field" placeholder="기구 이름·번호" value={id} onChange={(e) => setId(e.target.value)} aria-label="기구 이름·번호" />
-        <input className="field num" placeholder={`핀 간격 ${U()}`} type="number" inputMode="decimal" step="any" value={pin} onChange={(e) => setPin(e.target.value)} aria-label="핀 간격" />
+        <input className="field num" placeholder={`핀 간격 ${U(unitOfEx(db.exercises[exerciseId], db.settings))}`} type="number" inputMode="decimal" step="any" value={pin} onChange={(e) => setPin(e.target.value)} aria-label="핀 간격" />
         <input className="field col-span-2" placeholder="메모(시트 높이 등)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="장비 메모" />
       </div>
       <Btn className="mt-1.5 w-full" disabled={disabled} onClick={save}>장비 정보 저장</Btn>
@@ -657,7 +688,7 @@ const SwapSheet = ({ db, g, date, onClose }: { db: Db; g: DayGroupView; date: IS
       <p className="text-[12.5px] leading-[1.45] text-dust">처방({prescriptionText(g)})은 그대로입니다. 중량과 진행은 운동마다 따로 기록되며, 머신끼리 중량을 환산하지 않습니다.{started ? ' 끝낸 세트는 지금 운동 기록으로 남고 남은 세트만 바뀝니다.' : ''}</p>
       <ul className="mt-2 divide-y divide-rail rounded-lg bg-deck">
         {opts.map((e) => {
-          const last = summarize(lastSessionSets(db, e.id, date).filter((p) => p.plannedSetId !== null));
+          const last = summarize(lastSessionSets(db, e.id, date).filter((p) => p.plannedSetId !== null), unitOfEx(e, db.settings));
           const cur = e.id === g.exercise.id;
           return (
             <li key={e.id}>
@@ -690,10 +721,11 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
   const started = g.sets.some((s) => s.status !== 'planned');
   const perfs = g.sets.flatMap((s) => g.performed[s.id] ?? []);
   const role = ROLE[g.exercise.role] ?? ROLE.accessory;
-  const prevSummary = !focused && !started ? summarize(lastSessionSets(db, g.exercise.id, date, arm ? armVariantKey(db, g.instance.id) : undefined).filter((p) => p.plannedSetId !== null)) : '';
+  const eu = unitOfEx(g.exercise, db.settings);
+  const prevSummary = !focused && !started ? summarize(lastSessionSets(db, g.exercise.id, date, arm ? armVariantKey(db, g.instance.id) : undefined).filter((p) => p.plannedSetId !== null), eu) : '';
   const hasTags = !!(g.instance.deload || g.movedFrom || arm?.rom || (arm?.execution.length ?? 0) > 0 || arm?.loadNote || (arm && arm.sourceMissing.includes('intensity')) || arm?.userFilled);
   const showBody = g.sets.length > 0 && (focused || (started && !finished) || (finished && expand));
-  const nextLine = finished && dec && dec.instanceId === g.instance.id && !arm ? `다음 세션 ${fmtW(st.nextLoad)}. ${localizeKg(dec.reason)}` : '';
+  const nextLine = finished && dec && dec.instanceId === g.instance.id && !arm ? `다음 세션 ${fmtW(st.nextLoad, eu)}. ${localizeKg(dec.reason, eu)}` : '';
   const slot = !arm ? slotById(db, g.instance.slotId) : undefined;
   const [swap, setSwap] = useState(false);
   const onHeader = focused ? undefined : finished ? () => setExpand(!expand) : onFocus;
@@ -714,7 +746,7 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
           {focused ? (
             <div className="mt-1 flex items-baseline gap-2 text-[13px] leading-5 text-dust"><span className="shrink-0 font-semibold text-chalk/75">{role.ko}</span><span className="num-d truncate text-[15px]">{prescriptionText(g)}</span></div>
           ) : finished ? (
-            <div className="num-d truncate text-[15px] leading-5 text-dust">{summarize(perfs) || '기록 없음'}</div>
+            <div className="num-d truncate text-[15px] leading-5 text-dust">{summarize(perfs, eu) || '기록 없음'}</div>
           ) : started ? (
             <div className="num-d truncate text-[14px] leading-5 text-dust">{prescriptionText(g)}</div>
           ) : (
@@ -742,10 +774,10 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
       )}
       {focused && dec && !arm && dec.reduceOptions && st.nextLoad === dec.nextLoad && (
         <div className="mt-3 border-t border-rail pt-3 text-[13px] leading-[1.45]">
-          <div>{localizeKg(dec.reason)}</div>
+          <div>{localizeKg(dec.reason, eu)}</div>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            <Btn onClick={() => void run((d, ctx) => setNextLoad(d, g.exercise.id, dec.nextLoad, '유지 선택', ctx))}>{fmtW(dec.nextLoad)} 유지</Btn>
-            {dec.reduceOptions.map((o) => <Btn key={o.pct} onClick={() => void run((d, ctx) => setNextLoad(d, g.exercise.id, o.load, `${o.pct}% 감량 승인`, ctx))}>{o.pct}% 낮춰 {fmtW(o.load)}</Btn>)}
+            <Btn onClick={() => void run((d, ctx) => setNextLoad(d, g.exercise.id, dec.nextLoad, '유지 선택', ctx))}>{fmtW(dec.nextLoad, eu)} 유지</Btn>
+            {dec.reduceOptions.map((o) => <Btn key={o.pct} onClick={() => void run((d, ctx) => setNextLoad(d, g.exercise.id, o.load, `${o.pct}% 감량 승인`, ctx))}>{o.pct}% 낮춰 {fmtW(o.load, eu)}</Btn>)}
           </div>
         </div>
       )}
@@ -762,7 +794,11 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
   );
 };
 
-const ReportSheet = ({ report, onClose }: { report: SessionReport; onClose: () => void }) => (
+const ReportSheet = ({ report, onClose }: { report: SessionReport; onClose: () => void }) => {
+  const { db } = useApp();
+  // 판정마다 그 운동의 단위로 표시
+  const uOf = (name: string) => unitOfEx(Object.values(db?.exercises ?? {}).find((e) => e.name === name), db?.settings ?? { unit: 'kg' });
+  return (
   <Sheet title="세션 요약" onClose={onClose} footer={<Btn kind="primary" className="w-full" onClick={onClose}>확인</Btn>}>
     <div className="grid grid-cols-3 gap-2 text-center">
       <div className="rounded-lg bg-deck p-2.5"><div className="num-d text-[28px] leading-none">{report.doneSets}/{report.plannedSets}</div><div className="mt-1 text-[11px] text-dust">계획 세트</div></div>
@@ -773,7 +809,7 @@ const ReportSheet = ({ report, onClose }: { report: SessionReport; onClose: () =
     {report.decisions.length > 0 && <h3 className="mt-4 mb-1 text-sm font-bold">다음 세션 추천</h3>}
     <ul className="space-y-1.5">
       {report.decisions.map((d, i) => (
-        <li key={i} className="rounded-lg bg-deck p-2.5 text-sm"><div className="flex justify-between gap-2 font-semibold"><span>{d.exerciseName}</span><span className="num-d text-[17px]">{fmtW(d.nextLoad)}</span></div><div className="text-xs text-dust">{localizeKg(d.reason)}</div></li>
+        <li key={i} className="rounded-lg bg-deck p-2.5 text-sm"><div className="flex justify-between gap-2 font-semibold"><span>{d.exerciseName}</span><span className="num-d text-[17px]">{fmtW(d.nextLoad, uOf(d.exerciseName))}</span></div><div className="text-xs text-dust">{localizeKg(d.reason, uOf(d.exerciseName))}</div></li>
       ))}
     </ul>
     {report.learned.length > 0 && <h3 className="mt-4 mb-1 text-sm font-bold">계수 학습 관측</h3>}
@@ -783,7 +819,8 @@ const ReportSheet = ({ report, onClose }: { report: SessionReport; onClose: () =
       ))}
     </ul>
   </Sheet>
-);
+  );
+};
 
 /** 휴식 타이머: 세트 체크 후 자동 시작, ±15초 조정, 권장 시간에 한 번 진동. 진행 막대는 일정 속도(linear) */
 const RestTimer = ({ since, target, onClose }: { since: string; target: number; onClose: () => void }) => {

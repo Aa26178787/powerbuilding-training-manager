@@ -1,19 +1,19 @@
 // 공용 UI 부품. 계산식·저장 로직은 두지 않는다(결과 객체만 렌더링).
 import { ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { m } from 'motion/react';
-import { dispNum, displayUnit, lbStepFor } from '../domain/units';
+import { dispNum, displayUnit, lbStepFor, type WeightUnit } from '../domain/units';
 import type { Exercise } from '../domain/types';
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ');
 
-/** kg로 저장된 무게를 표시 단위(kg/lb) 숫자로. 단위 글자는 U()로 따로 붙인다 */
-export const fmtKg = (n: number | null | undefined): string => (n === null || n === undefined ? '—' : `${dispNum(n)}`);
+/** kg로 저장된 무게를 표시 단위(kg/lb) 숫자로. 단위 글자는 U()로 따로 붙인다. u를 주면 그 단위(운동별 단위) */
+export const fmtKg = (n: number | null | undefined, u?: WeightUnit): string => (n === null || n === undefined ? '—' : `${dispNum(n, u ?? displayUnit())}`);
 /** 표시 단위 글자(kg 또는 lb) */
-export const U = (): string => displayUnit();
+export const U = (u?: WeightUnit): string => u ?? displayUnit();
 /** 증량 버튼 한 번의 폭(표시 단위) */
-export const incDisp = (ex: Exercise): number => (displayUnit() === 'lb' ? ex.incrementLb ?? lbStepFor(ex.increment) : ex.increment);
+export const incDisp = (ex: Exercise, u?: WeightUnit): number => ((u ?? ex.unit ?? displayUnit()) === 'lb' ? ex.incrementLb ?? lbStepFor(ex.increment) : ex.increment);
 /** "150kg"처럼 단위까지 */
-export const fmtW = (n: number | null | undefined): string => (n === null || n === undefined ? '—' : `${dispNum(n)}${displayUnit()}`);
+export const fmtW = (n: number | null | undefined, u?: WeightUnit): string => (n === null || n === undefined ? '—' : `${dispNum(n, u ?? displayUnit())}${u ?? displayUnit()}`);
 
 type BtnKind = 'primary' | 'ghost' | 'quiet' | 'danger';
 export const Btn = ({ kind = 'ghost', className, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: BtnKind }) => (

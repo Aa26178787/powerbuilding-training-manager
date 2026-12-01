@@ -29,6 +29,8 @@ export interface Exercise {
   roundingOverride?: 'nearest' | 'floor' | 'ceil';
   /** 사용 가능한 중량 단위(kg). 증량 단위(increment)와 별개. 비우면 increment */
   loadStep?: number;
+  /** 이 운동만 다른 무게 단위로(비우면 설정 단위). 저장은 항상 kg */
+  unit?: 'kg' | 'lb';
   /** lb 모드 증량·중량 단위(lb). 비우면 kg 값에 맞는 lb 단위(2.5kg → 5lb) */
   incrementLb?: number;
   loadStepLb?: number;

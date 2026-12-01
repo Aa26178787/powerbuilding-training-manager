@@ -184,11 +184,15 @@ export async function run<T = void>(fn: (db: Db, ctx: Ctx) => Patch | { patch: P
 }
 
 /** 화면에 보이는 기간의 주간 계획이 없으면 생성 */
+// 여러 화면이 동시에 주간 계획을 만들려 하면 같은 계획을 두 번 저장하다 충돌하므로 한 줄로 세운다
+let ensureQueue: Promise<unknown> = Promise.resolve();
 export const ensureWeeksFor = (dates: ISODate[]) => {
-  const db = state.db;
-  if (!db || state.readOnly || !db.settings.programStart) return;
-  const patch = ensureWeeks(db, dates.map(weekStart));
-  if (patch.put) void run(() => patch);
+  ensureQueue = ensureQueue.then(async () => {
+    const db = state.db;
+    if (!db || state.readOnly || !db.settings.programStart) return;
+    const patch = ensureWeeks(db, dates.map(weekStart));
+    if (patch.put) await run(() => patch);
+  }).catch(() => undefined);
 };
 
 export const restoreBackup = async (db: Db) => {

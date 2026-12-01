@@ -5,7 +5,7 @@ import { fmtDateKo } from '../../engine/dates';
 import { conservativeE1RM, validateSetInput } from '../../engine/e1rm';
 import { deletePerformedSet, editPerformedSet, restorePerformedSet, setNextLoad } from '../../application/session';
 import { slotHistory } from '../../application/slots';
-import { localizeKg, parseWeight, weightInput } from '../../domain/units';
+import { localizeKg, parseWeight, unitOfEx, weightInput } from '../../domain/units';
 import { allSlots } from '../../domain/slots';
 import { run, toast, useApp } from '../store';
 import { Badge, Btn, cx, Empty, fmtW, incDisp, U, fmtKg, RpePicker, SectionTitle, Sheet, Stepper } from '../components';
@@ -42,7 +42,7 @@ export const HistoryScreen = () => {
             {hist.map((h) => (
               <li key={`${h.date}${h.exerciseId}`} className="py-2.5">
                 <div className="flex items-baseline justify-between gap-2 text-sm"><span className="font-semibold">{db.exercises[h.exerciseId]?.name ?? h.exerciseId}</span><span className="num text-xs text-dust">{fmtDateKo(h.date)}</span></div>
-                <div className="num-d mt-0.5 text-[14px] text-dust">{h.sets.length}세트, {h.sets.map((p) => `${p.weight === null ? '' : `${fmtKg(p.weight)}×`}${p.reps ?? `${p.seconds}초`}`).join(' ')}</div>
+                <div className="num-d mt-0.5 text-[14px] text-dust">{h.sets.length}세트, {h.sets.map((p) => `${p.weight === null ? '' : `${fmtKg(p.weight, unitOfEx(db.exercises[h.exerciseId], db.settings))}×`}${p.reps ?? `${p.seconds}초`}`).join(' ')}</div>
               </li>
             ))}
           </ul>
@@ -54,15 +54,16 @@ export const HistoryScreen = () => {
   const used = [...new Set(all.map((p) => p.exerciseId))].map((id) => db.exercises[id]).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
   const sel = exId || used[0]?.id || '';
   const ex = db.exercises[sel];
+  const eu = unitOfEx(ex, db.settings);
   const rows = all.filter((p) => p.exerciseId === sel).sort((a, b) => b.performedAt.localeCompare(a.performedAt));
   const byDate = new Map<string, PerformedSet[]>();
   rows.forEach((p) => byDate.set(p.sessionDate, [...(byDate.get(p.sessionDate) ?? []), p]));
   const st = db.exStates[sel];
-  const open = (p: PerformedSet) => { setEdit(p); setW(weightInput(p.weight)); setR(String(p.seconds ?? p.reps ?? '')); setRpe(p.rpe ?? null); };
+  const open = (p: PerformedSet) => { setEdit(p); setW(weightInput(p.weight, eu)); setR(String(p.seconds ?? p.reps ?? '')); setRpe(p.rpe ?? null); };
   const e1 = (p: PerformedSet): string => {
     if (p.type !== 'top' || p.weight === null || p.reps === undefined || p.rpe === undefined) return '';
     const sys = p.weight + (ex?.loadMode === 'bodyweight_plus' ? p.bodyweight ?? 0 : 0);
-    return validateSetInput(sys, p.reps, p.rpe).length ? '' : `  e1RM ${fmtW(conservativeE1RM(sys, p.reps, p.rpe))}`;
+    return validateSetInput(sys, p.reps, p.rpe).length ? '' : `  e1RM ${fmtW(conservativeE1RM(sys, p.reps, p.rpe), eu)}`;
   };
   return (
     <div>
@@ -75,11 +76,11 @@ export const HistoryScreen = () => {
           </select>
           {ex && ex.role !== 'arm' && (
             <div className="mt-3 rounded-xl bg-steel p-3 text-sm">
-              <div className="flex items-center justify-between gap-2"><span className="text-dust">다음 세션 추천 중량</span><b className="num">{st?.nextLoad == null ? <span className="font-normal text-dust">아직 없음</span> : fmtW(st.nextLoad)}</b></div>
-              {st?.lastDecision && <div className="mt-1 text-xs text-dust">{localizeKg(st.lastDecision.reason)}{st.failStreak ? ` (연속 미달 ${st.failStreak}회)` : ''}</div>}
+              <div className="flex items-center justify-between gap-2"><span className="text-dust">다음 세션 추천 중량</span><b className="num">{st?.nextLoad == null ? <span className="font-normal text-dust">아직 없음</span> : fmtW(st.nextLoad, eu)}</b></div>
+              {st?.lastDecision && <div className="mt-1 text-xs text-dust">{localizeKg(st.lastDecision.reason, eu)}{st.failStreak ? ` (연속 미달 ${st.failStreak}회)` : ''}</div>}
               <div className="mt-2 flex gap-2">
-                <input className="field num flex-1" type="number" inputMode="decimal" placeholder={`직접 지정(${U()}), 감량이나 디로드 포함`} value={next} onChange={(e) => setNext(e.target.value)} />
-                <Btn disabled={!next} onClick={async () => { const x = await run((d, ctx) => setNextLoad(d, sel, parseWeight(next), '사용자 지정', ctx)); if (x.ok) { setNext(''); toast('다음 세션 중량을 지정했습니다'); } }}>지정</Btn>
+                <input className="field num flex-1" type="number" inputMode="decimal" placeholder={`직접 지정(${U(eu)}), 감량이나 디로드 포함`} value={next} onChange={(e) => setNext(e.target.value)} />
+                <Btn disabled={!next} onClick={async () => { const x = await run((d, ctx) => setNextLoad(d, sel, parseWeight(next, eu), '사용자 지정', ctx)); if (x.ok) { setNext(''); toast('다음 세션 중량을 지정했습니다'); } }}>지정</Btn>
               </div>
             </div>
           )}
@@ -92,7 +93,7 @@ export const HistoryScreen = () => {
                   {[...sets].reverse().map((p) => (
                     <li key={p.id} className="num flex min-h-11 items-center justify-between gap-2 text-sm">
                       <button type="button" className={`press min-h-11 flex-1 text-left ${p.deleted ? 'text-dust line-through' : ''}`} onClick={() => !p.deleted && open(p)}>
-                        {p.side && p.side !== 'both' ? (p.side === 'L' ? '왼팔 ' : '오른팔 ') : ''}{p.weight === null ? '' : `${fmtKg(p.weight)}${U()} × `}{p.seconds ? `${p.seconds}초` : `${p.reps}회`}{p.rpe !== undefined ? ` @${p.rpe}` : ''}<span className="text-xs text-dust">{e1(p)}</span>
+                        {p.side && p.side !== 'both' ? (p.side === 'L' ? '왼팔 ' : '오른팔 ') : ''}{p.weight === null ? '' : `${fmtKg(p.weight, eu)}${U(eu)} × `}{p.seconds ? `${p.seconds}초` : `${p.reps}회`}{p.rpe !== undefined ? ` @${p.rpe}` : ''}<span className="text-xs text-dust">{e1(p)}</span>
                       </button>
                       <span className="flex items-center gap-1">
                         {p.type === 'top' && <Badge tone="warn">Top</Badge>}{p.type === 'extra' && <Badge>계획 외</Badge>}
@@ -113,12 +114,12 @@ export const HistoryScreen = () => {
             <Btn kind="danger" onClick={async () => { const x = await run((d, ctx) => deletePerformedSet(d, edit.id, ctx)); if (x.ok) setEdit(null); }}>삭제</Btn>
             <Btn kind="primary" className="flex-1" onClick={async () => {
               const n = Number(r);
-              const x = await run((d, ctx) => editPerformedSet(d, edit.id, { weight: parseWeight(w), rpe: rpe ?? undefined, ...(edit.seconds !== undefined ? { seconds: n } : { reps: n }) }, ctx));
+              const x = await run((d, ctx) => editPerformedSet(d, edit.id, { weight: parseWeight(w, eu), rpe: rpe ?? undefined, ...(edit.seconds !== undefined ? { seconds: n } : { reps: n }) }, ctx));
               if (x.ok) { setEdit(null); toast('기록을 수정했습니다'); }
             }}>수정 저장</Btn>
           </div>}>
           <div className="space-y-3">
-            <Stepper label="중량" unit={U()} value={w} onChange={setW} steps={[ex ? incDisp(ex) : 2.5]} />
+            <Stepper label="중량" unit={U(eu)} value={w} onChange={setW} steps={[ex ? incDisp(ex, eu) : 2.5]} />
             <Stepper label={edit.seconds !== undefined ? '유지 시간' : '반복수'} value={r} onChange={setR} steps={[1]} decimal={false} />
             <RpePicker value={rpe} onChange={setRpe} />
           </div>

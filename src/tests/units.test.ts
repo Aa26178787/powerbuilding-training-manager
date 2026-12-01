@@ -66,3 +66,21 @@ describe('lb 모드 계산', () => {
     expect(dispNum(s.load as number, 'lb')).toBe(335); // 152.5kg = 336.2lb → 335lb
   });
 });
+
+describe('운동별 단위', () => {
+  it('설정은 kg, 이 운동만 lb: 그 운동만 lb 격자·lb 원판', () => {
+    let db = makeDb();
+    db = { ...db, exercises: { ...db.exercises, ohp: { ...db.exercises.ohp, unit: 'lb' }, incline_db: { ...db.exercises.incline_db, unit: 'lb' } } };
+    expect(stepOf(db, db.exercises.comp_squat)).toBe(2.5);
+    expect(stepOf(db, db.exercises.ohp) / LB).toBeCloseTo(5, 6); // 2.5lb 원판 한 쌍 → 5lb
+    expect(incrementOf(db, db.exercises.incline_db) / LB).toBeCloseTo(5, 6); // 덤벨 2kg → 5lb
+    expect(plateUnitSetup(db.exercises.ohp, db.settings)).toMatchObject({ unit: 'lb', base: 45 });
+    expect(plateUnitSetup(db.exercises.comp_squat, db.settings)).toMatchObject({ unit: 'kg', base: 20 });
+  });
+  it('설정이 lb여도 이 운동만 kg로 둘 수 있다', () => {
+    let db = lbDb();
+    db = { ...db, exercises: { ...db.exercises, comp_squat: { ...db.exercises.comp_squat, unit: 'kg' } } };
+    expect(stepOf(db, db.exercises.comp_squat)).toBe(2.5);
+    expect(stepOf(db, db.exercises.conv_dl) / LB).toBeCloseTo(5, 6);
+  });
+});

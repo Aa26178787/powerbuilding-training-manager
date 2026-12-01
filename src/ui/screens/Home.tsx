@@ -1,5 +1,6 @@
 // 홈: 주·월 달성률 게이지, 오늘 운동, ARM 현황, 백업 알림
 import { DeloadCard } from '../DeloadCard';
+import { unitOfEx } from '../../domain/units';
 import { ChevronLeft, ChevronRight, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ISODate } from '../../domain/types';
@@ -47,7 +48,7 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
 
   const meet = db.settings.meetDate === undefined ? '2026-11-29' : db.settings.meetDate;
   const dday = meet && meet >= today ? Math.round((new Date(`${meet}T00:00:00Z`).getTime() - new Date(`${today}T00:00:00Z`).getTime()) / 86400000) : null;
-  const lifts = [['스쿼트', 'comp_squat'], ['벤치', 'comp_bench'], ['데드', 'conv_dl']].map(([ko, id]) => ({ ko, v: latestE1rm(db, id) }));
+  const lifts = [['스쿼트', 'comp_squat'], ['벤치', 'comp_bench'], ['데드', 'conv_dl']].map(([ko, id]) => ({ ko, v: latestE1rm(db, id), u: unitOfEx(db.exercises[id], db.settings) }));
   const pbToday = todayGroups.filter((g) => g.instance.track === 'pb');
   const armToday = todayGroups.filter((g) => g.instance.track === 'arm');
   // 이번 주 하루별 세트(현재 계획 기준): 완료, 남음, 지난 계획 미확정
@@ -76,7 +77,7 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
             <div className="num-d text-[72px] leading-[68px] font-bold tracking-[-0.01em]">{dday === 0 ? '오늘' : dday}{dday > 0 && <span className="ml-1 text-[24px] font-semibold">일</span>}</div>
           </div>
           <dl className="text-right text-[12px] leading-[22px] text-dust">
-            {lifts.map((l) => <div key={l.ko} className="flex items-baseline justify-end gap-1.5"><dt>{l.ko}</dt><dd className="num-d text-[16px] text-chalk">{l.v === null ? '—' : fmtKg(l.v)}</dd></div>)}
+            {lifts.map((l) => <div key={l.ko} className="flex items-baseline justify-end gap-1.5"><dt>{l.ko}</dt><dd className="num-d text-[16px] text-chalk">{l.v === null ? '—' : `${fmtKg(l.v, l.u)}${l.u}`}</dd></div>)}
             <div className="text-[11px]">최근 e1RM</div>
           </dl>
         </section>

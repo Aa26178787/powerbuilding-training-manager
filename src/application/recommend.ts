@@ -1,7 +1,7 @@
 // 세트별 추천 중량 산출(읽기 전용). 엔진 순수 함수에 입력을 모아 전달한다.
 import { deloadLoad } from './deload';
 import { plateUnitSetup } from '../domain/slots';
-import { LB, lbStepFor } from '../domain/units';
+import { LB, lbStepFor, unitOfEx } from '../domain/units';
 import type { Db, Exercise, ISODate, PerformedSet, PlannedSet } from '../domain/types';
 import { recommendBackoff } from '../engine/backoff';
 import { validateSetInput, FORMULA_VERSION } from '../engine/e1rm';
@@ -69,7 +69,7 @@ export const latestE1rm = (db: Db, exerciseId: string): number | null => {
 /** 사용 가능한 중량 단위: 운동 설정(loadStep, 없으면 증량 단위). 바벨은 가진 원판으로 만들 수 있는 최소 간격보다 작을 수 없다 */
 export const stepOf = (db: Db, ex: Exercise): number => {
   const pu = plateUnitSetup(ex, db.settings);
-  if (db.settings.unit === 'lb') {
+  if (unitOfEx(ex, db.settings) === 'lb') {
     // lb 모드: lb 단위 격자(예: 5lb)에서 반올림하고 kg로 돌려준다
     const lbStep = Math.max(ex.loadStepLb ?? (ex.loadStep !== undefined ? lbStepFor(ex.loadStep) : ex.incrementLb ?? lbStepFor(ex.increment)), pu ? minBarbellStep(pu.plates, pu.stock) : 0);
     return lbStep * LB;
@@ -77,7 +77,7 @@ export const stepOf = (db: Db, ex: Exercise): number => {
   return Math.max(ex.loadStep ?? ex.increment, pu ? minBarbellStep(pu.plates, pu.stock) : 0);
 };
 /** 다음 세션 증량 폭(kg). lb 모드는 lb 단위(2.5kg → 5lb)를 kg로 환산 */
-export const incrementOf = (db: Db, ex: Exercise): number => (db.settings.unit === 'lb' ? (ex.incrementLb ?? lbStepFor(ex.increment)) * LB : ex.increment);
+export const incrementOf = (db: Db, ex: Exercise): number => (unitOfEx(ex, db.settings) === 'lb' ? (ex.incrementLb ?? lbStepFor(ex.increment)) * LB : ex.increment);
 /** 반올림 방식: 운동별 지정 > 설정의 종류별 정책 > 기본표 */
 export const modeOf = (db: Db, ex: Exercise, kind: RoundKind) => roundingFor(kind, db.settings.roundingPolicy, ex.roundingOverride);
 

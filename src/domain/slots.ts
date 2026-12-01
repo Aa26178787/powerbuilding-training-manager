@@ -1,5 +1,5 @@
 // 근육군(Category)·운동 슬롯(Training Slot)·근육 이름. 화면 표시는 영어로 통일한다.
-import { DEFAULT_BAR_LB, DEFAULT_PLATES_LB, LB } from './units';
+import { DEFAULT_BAR_LB, DEFAULT_PLATES_LB, LB, unitOfEx } from './units';
 import type { Db, Exercise, ExerciseCategory, ExerciseMuscleWeight, TrainingSlot } from './types';
 
 export const CATEGORIES: ExerciseCategory[] = [
@@ -94,7 +94,7 @@ export const plateSetup = (ex: Exercise, settings: Pick<Db['settings'], 'barWeig
 export const plateUnitSetup = (ex: Exercise, settings: Db['settings']): { unit: 'kg' | 'lb'; base: number; plates: number[]; stock?: { kg: number; pairs: number | null }[] } | null => {
   const ps = plateSetup(ex, settings);
   if (!ps) return null;
-  if (settings.unit !== 'lb') return { unit: 'kg', base: ps.base, plates: settings.plates, stock: settings.plateStock };
+  if (unitOfEx(ex, settings) !== 'lb') return { unit: 'kg', base: ps.base, plates: settings.plates, stock: settings.plateStock };
   const base = ex.barWeight !== undefined ? Math.round((ex.barWeight / LB) * 10) / 10 : (settings.barWeightLb ?? DEFAULT_BAR_LB);
   return { unit: 'lb', base, plates: settings.platesLb ?? DEFAULT_PLATES_LB, stock: settings.plateStockLb };
 };

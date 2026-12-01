@@ -34,3 +34,6 @@ export const localizeKg = (text: string, u: WeightUnit = current): string =>
 /** lb 원판(한쪽에 끼우는 종류)과 기본 바 무게 */
 export const DEFAULT_PLATES_LB = [45, 35, 25, 10, 5, 2.5];
 export const DEFAULT_BAR_LB = 45;
+
+/** 운동의 무게 단위: 운동별 지정이 있으면 그것, 없으면 설정 단위 */
+export const unitOfEx = (ex: { unit?: WeightUnit } | undefined, settings: { unit: WeightUnit }): WeightUnit => ex?.unit ?? (settings.unit === 'lb' ? 'lb' : 'kg');
