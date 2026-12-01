@@ -19,6 +19,8 @@ export interface ProgressionInput {
   repMin?: number;
   repMax?: number;
   rpeCap: number;
+  /** Double Progression 증량 기준: 목표 RPE 상단. 이보다 높으면(상한 이하라도) 증량하지 않고 유지 */
+  targetRpeMax?: number;
   increment: number;
   prevFailStreak: number;
   dpCriterion?: 'all_sets' | 'last_set';
@@ -54,11 +56,16 @@ export const decideProgression = (i: ProgressionInput): ProgressionResult => {
     const bottom = i.repMin ?? top;
     const judged = i.dpCriterion === 'last_set' ? [reps[reps.length - 1]] : reps;
     const allDone = i.dpCriterion === 'last_set' ? decisive.length >= 1 && work.length >= i.plannedCount : work.length >= i.plannedCount;
-    success = allDone && judged.every((r) => r >= top) && maxRpe <= i.rpeCap;
+    // 증량은 목표 RPE 상단 이하일 때만. 목표보다 높고 상한 이하면 유지(중량이 상한 쪽으로 밀려 올라가지 않게)
+    const goal = Math.min(i.targetRpeMax ?? i.rpeCap, i.rpeCap);
+    const repsTop = allDone && judged.every((r) => r >= top);
+    success = repsTop && maxRpe <= goal;
     failed = reps.some((r) => r < bottom) || maxRpe > i.rpeCap;
-    why = success ? `상단 ${top}회를 RPE ${maxRpe}로 채웠습니다(상한 ${i.rpeCap}). 올린 중량은 ${bottom}회부터 다시 시작`
+    why = success ? `상단 ${top}회를 RPE ${maxRpe}로 채웠습니다(목표 상단 ${goal}). 올린 중량은 ${bottom}회부터 다시 시작`
       : maxRpe > i.rpeCap ? `RPE ${maxRpe}로 상한 ${i.rpeCap} 초과`
-      : reps.some((r) => r < bottom) ? `반복 하단 ${bottom}회 미달` : `반복 범위 안에서 진행 중입니다. 같은 중량으로 ${top}회까지 채우세요`;
+      : reps.some((r) => r < bottom) ? `반복 하단 ${bottom}회 미달`
+      : repsTop ? `상단 ${top}회는 채웠지만 RPE ${maxRpe}로 목표 상단 ${goal}보다 높습니다. 같은 중량으로 목표 RPE 안에서 채울 때 올립니다`
+      : `반복 범위 안에서 진행 중입니다. 같은 중량으로 ${top}회까지 채우세요`;
   } else {
     const target = i.targetReps ?? 0;
     const allDone = i.model === 'top_backoff' ? true : work.length >= i.plannedCount;

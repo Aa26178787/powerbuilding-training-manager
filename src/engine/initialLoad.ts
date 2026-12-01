@@ -89,8 +89,8 @@ export const recommendNextSessionLoad = (i: { model: 'top_backoff' | 'straight_l
   decideProgression({ model: i.model, sets: i.sets, plannedCount: i.plannedCount, targetReps: i.targetReps, rpeCap: i.rpeCap, increment: i.increment, prevFailStreak: i.prevFailStreak, bodyweight: i.bodyweight });
 
 /** Double Progression 판정(Variation·보조 운동) */
-export const evaluateDoubleProgression = (i: { sets: DoneSet[]; plannedCount: number; repMin: number; repMax: number; rpeCap: number; increment: number; prevFailStreak: number; dpCriterion?: 'all_sets' | 'last_set'; bodyweight?: number }): ProgressionResult =>
-  decideProgression({ model: 'double_progression', sets: i.sets, plannedCount: i.plannedCount, repMin: i.repMin, repMax: i.repMax, rpeCap: i.rpeCap, increment: i.increment, prevFailStreak: i.prevFailStreak, dpCriterion: i.dpCriterion, bodyweight: i.bodyweight });
+export const evaluateDoubleProgression = (i: { sets: DoneSet[]; plannedCount: number; repMin: number; repMax: number; rpeCap: number; targetRpeMax?: number; increment: number; prevFailStreak: number; dpCriterion?: 'all_sets' | 'last_set'; bodyweight?: number }): ProgressionResult =>
+  decideProgression({ model: 'double_progression', sets: i.sets, plannedCount: i.plannedCount, repMin: i.repMin, repMax: i.repMax, rpeCap: i.rpeCap, targetRpeMax: i.targetRpeMax, increment: i.increment, prevFailStreak: i.prevFailStreak, dpCriterion: i.dpCriterion, bodyweight: i.bodyweight });
 
 /**
  * Fast-track: Top Set이 목표 RPE보다 가벼웠으면 그 기록에서 목표 RPE 중량을 RTS로 역산해 다음 세션 중량으로 쓴다.

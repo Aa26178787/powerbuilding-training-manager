@@ -131,3 +131,29 @@ describe('고립 보조 @8~9(상한 9), SnG 5세트', () => {
     expect(migrateV19D(db, ctxAt(TUE))).toBeNull();
   });
 });
+
+describe('Double Progression 증량은 목표 RPE 상단 기준', () => {
+  const run4 = (rpe: number, reps = 10) => {
+    let db = makeDb();
+    const date = '2026-12-02';
+    const ctx = ctxAt(date);
+    for (const s of setsOf(db, `pb:${date}:wed_hsq`)) db = run(db, recordSet(db, { plannedSetId: s.id, exerciseId: 'highbar_squat', date, weight: 130, reps, rpe }, ctx));
+    db = run(db, endSession(db, activeSession(db)!.id, ctx).patch);
+    return db.exStates.highbar_squat;
+  };
+  it('하이바(목표 @6.5~7, 상한 8): 10회 @7이면 증량', () => {
+    expect(run4(7)).toMatchObject({ nextLoad: 132.5 });
+    expect(run4(7).lastDecision?.action).toBe('increase');
+  });
+  it('10회를 채워도 @7.5~8이면 증량하지 않고 유지(실패로 세지 않음)', () => {
+    const st = run4(8);
+    expect(st.lastDecision?.action).toBe('hold');
+    expect(st.nextLoad).toBe(130);
+    expect(st.failStreak).toBe(0);
+    expect(st.lastDecision?.reason).toMatch(/목표 상단 7/);
+  });
+  it('상한 8을 넘으면 지금처럼 실패로 센다', () => {
+    const st = run4(8.5);
+    expect(st.failStreak).toBe(1);
+  });
+});

@@ -233,7 +233,7 @@ export const evaluateProgression = (db: Db, instanceId: string, ctx: Ctx): Patch
   const baseStreak = prev?.lastDecision?.instanceId === instanceId ? (prev.lastDecision.prevFailStreak ?? 0) : (prev?.failStreak ?? 0);
   const r = decideProgression({
     model: inst.model, sets: done.map((p) => ({ weight: p.weight, reps: p.reps, rpe: p.rpe, flags: p.flags, type: p.type })),
-    plannedCount: sets.length, targetReps: g.reps, repMin: g.repMin, repMax: g.repMax, rpeCap: g.rpeCap, increment: incrementOf(db, ex),
+    plannedCount: sets.length, targetReps: g.reps, repMin: g.repMin, repMax: g.repMax, rpeCap: g.rpeCap, targetRpeMax: g.targetRpeMax ?? g.targetRpe, increment: incrementOf(db, ex),
     prevFailStreak: baseStreak, dpCriterion: inst.dpCriterion,
     bodyweight: ex.loadMode === 'bodyweight_plus' ? (done[0].bodyweight ?? db.settings.bodyweight ?? undefined) : undefined,
   });
