@@ -19,6 +19,7 @@ import { assignItem, duplicateWarnings, slotOptions, swapInstanceExercise } from
 import { itemIdOf } from '../../application/plan';
 import { EQUIPMENT_NAMES, plateSetup, slotById } from '../../domain/slots';
 import { armDayList, assignArmDay, fillArmMissing, videoCategoryFor } from '../../application/arm';
+import { DeloadCard } from '../DeloadCard';
 import { ensureWeeksFor, haptic, run, toast, todayStr, useApp } from '../store';
 import { Badge, Btn, Chip, cx, fmtKg, PLATE_COLOR, Reveal, RpePicker, Sheet, Stepper } from '../components';
 
@@ -682,7 +683,7 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
   const perfs = g.sets.flatMap((s) => g.performed[s.id] ?? []);
   const role = ROLE[g.exercise.role] ?? ROLE.accessory;
   const prevSummary = !focused && !started ? summarize(lastSessionSets(db, g.exercise.id, date, arm ? armVariantKey(db, g.instance.id) : undefined).filter((p) => p.plannedSetId !== null)) : '';
-  const hasTags = !!(g.movedFrom || arm?.rom || (arm?.execution.length ?? 0) > 0 || arm?.loadNote || (arm && arm.sourceMissing.includes('intensity')) || arm?.userFilled);
+  const hasTags = !!(g.instance.deload || g.movedFrom || arm?.rom || (arm?.execution.length ?? 0) > 0 || arm?.loadNote || (arm && arm.sourceMissing.includes('intensity')) || arm?.userFilled);
   const showBody = g.sets.length > 0 && (focused || (started && !finished) || (finished && expand));
   const nextLine = finished && dec && dec.instanceId === g.instance.id && !arm ? `다음 세션 ${fmtKg(st.nextLoad)}kg. ${dec.reason}` : '';
   const slot = !arm ? slotById(db, g.instance.slotId) : undefined;
@@ -723,6 +724,7 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
       {focused && hasTags && (
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           {g.movedFrom && <Tag>{fmtDateKo(g.movedFrom)}에서 옮김</Tag>}
+          {g.instance.deload && <Tag>디로드</Tag>}
           {arm?.rom && <Tag>{arm.rom}</Tag>}
           {arm?.execution.map((e) => <Tag key={e}>{e}</Tag>)}
           {arm?.loadNote && <Tag>{arm.loadNote}</Tag>}
@@ -884,6 +886,7 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
         </div>
       )}
 
+      {date === today && <DeloadCard db={db} today={today} disabled={readOnly} />}
       {offerArm && armNext && (
         <Btn className="mt-1.5 w-full" disabled={readOnly} onClick={async () => { const r = await run((d, ctx) => assignArmDay(d, armNext.dayIndex, date, ctx)); if (r.ok) toast(`ARM ${armNext.block} W${armNext.week} D${armNext.day} 배정`); }}>
           <Plus size={16} aria-hidden />ARM {armNext.block} W{armNext.week} D{armNext.day} 추가

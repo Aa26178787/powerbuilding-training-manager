@@ -154,6 +154,8 @@ export interface PrescriptionInstance {
   slotId?: string;
   /** 만든 프로그램 항목 id(항목별 운동 배정에 쓴다) */
   itemId?: string;
+  /** 디로드 주 처방(진행 판정·계수 학습에서 제외, 추천 중량 감소) */
+  deload?: boolean;
   order: number;
   model: ProgressionModel;
   groups: SetGroupSpec[];
@@ -491,6 +493,16 @@ export interface Settings {
   favorites?: string[];
   /** 한 번만 실행하는 데이터 변환 기록 */
   migrations?: string[];
+  /** 디로드: 지금 적용 중인 기간(되돌리기용 원본 포함), 지난 기간, 넘긴 제안 */
+  deload?: DeloadSettings;
+}
+
+export interface DeloadPeriod { from: ISODate; to: ISODate; appliedAt: ISODateTime; reason: string }
+export interface DeloadSettings {
+  active?: DeloadPeriod & { before: { plannedSets: PlannedSet[]; instances: PrescriptionInstance[] } };
+  history?: DeloadPeriod[];
+  /** 넘긴 제안의 서명(같은 근거로 다시 띄우지 않음) */
+  dismissedSig?: string;
 }
 
 /** 근육군 묶음(Chest, Back, Delts …) */

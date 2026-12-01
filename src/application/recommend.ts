@@ -1,4 +1,5 @@
 // 세트별 추천 중량 산출(읽기 전용). 엔진 순수 함수에 입력을 모아 전달한다.
+import { deloadLoad } from './deload';
 import { plateSetup } from '../domain/slots';
 import type { Db, Exercise, ISODate, PerformedSet, PlannedSet } from '../domain/types';
 import { recommendBackoff } from '../engine/backoff';
@@ -92,8 +93,19 @@ const calibrate = (reps: number, rpe: number, ex: Exercise): Suggestion => ({
   message: ex.loadMode === 'bodyweight_plus' ? '기록이 없습니다. 맨몸이나 가벼운 추가 중량으로 한 세트 해 보고 시작 중량을 정하세요' : '기록이 없습니다. 가벼운 세트 하나로 시작 중량을 정하거나 직접 입력하세요',
 });
 
-/** 예정 세트 하나에 대한 추천 중량. 추천은 제안일 뿐 실제 기록을 덮어쓰지 않는다 */
+/** 예정 세트 하나에 대한 추천 중량. 추천은 제안일 뿐 실제 기록을 덮어쓰지 않는다. 디로드 처방이면 평소 추천의 90% */
 export const suggestForSet = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion => {
+  const s = suggestBase(db, set, sessionDate);
+  const inst = db.instances[set.instanceId];
+  const ex = db.exercises[set.exerciseId];
+  const starts = ['progression', 'top_start', 'variation_start', 'related_start'];
+  if (!inst?.deload || !ex || s.load === null || s.load === 0 || !starts.includes(s.kind)) return s;
+  const bw = ex.loadMode === 'bodyweight_plus' ? bodyweightFor(db, sessionDate) : null;
+  const load = deloadLoad(s.load, stepOf(db, ex), bw);
+  return { ...s, load, round: undefined, fastTrack: false, message: `디로드 주: 평소 추천 ${s.load}kg의 90%(${load}kg), RPE ${set.targetRpe}~${set.targetRpeMax ?? set.targetRpe}까지만` };
+};
+
+const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion => {
   const ex = db.exercises[set.exerciseId];
   const inst = db.instances[set.instanceId];
   if (!ex || !inst) return { load: null, kind: 'none', message: '' };

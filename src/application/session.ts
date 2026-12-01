@@ -222,6 +222,8 @@ export const evaluateProgression = (db: Db, instanceId: string, ctx: Ctx): Patch
   const inst = db.instances[instanceId] ?? fail('처방을 찾을 수 없습니다');
   const ex = db.exercises[inst.exerciseId];
   if (!ex || inst.model === 'arm_manual') return {};
+  // 디로드 주 처방은 진행 판정·계수 학습에 쓰지 않는다(디로드가 끝나면 디로드 전 다음 중량으로 돌아간다)
+  if (inst.deload) return {};
   const sets = Object.values(db.plannedSets).filter((s) => s.instanceId === instanceId && s.status !== 'removed' && s.status !== 'excused').sort((a, b) => a.index - b.index);
   const done = livePerformed(db, (p) => p.instanceId === instanceId && p.plannedSetId !== null && p.type !== 'warmup' && !p.assist);
   if (!done.length) return {};
