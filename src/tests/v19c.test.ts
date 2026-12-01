@@ -4,7 +4,8 @@ import type { Db, PlannedSet } from '../domain/types';
 import { activeSession, endSession, recordSet, setSeed } from '../application/session';
 import { suggestForSet } from '../application/recommend';
 import { assignItem, assignSlot, slotAchievement } from '../application/slots';
-import { migrateV19C, migrateV19D, MIGRATION_V19C, transformDaysV19D } from '../application/migrate';
+import { dpRecheckTargets, migrateV19C, migrateV19D, MIGRATION_V19C, transformDaysV19D } from '../application/migrate';
+import { evaluateProgression } from '../application/session';
 import { ensureWeeks } from '../application/plan';
 import { applyPatch } from '../application/ctx';
 import { conservativeE1RM, loadForTarget } from '../engine/e1rm';
@@ -155,5 +156,35 @@ describe('Double Progression 증량은 목표 RPE 상단 기준', () => {
   it('상한 8을 넘으면 지금처럼 실패로 센다', () => {
     const st = run4(8.5);
     expect(st.failStreak).toBe(1);
+  });
+});
+
+describe('목표 범위 아래쪽 시작, 예전 증량 재판정', () => {
+  it('하이바 첫 중량은 @6.5 기준(목표 @6.5~7), SnG는 @7 그대로', () => {
+    let db = makeDb();
+    db = run(db, setSeed(db, 'comp_squat', { weight: 170, reps: 5, rpe: 8 }, makeCtx()));
+    db = run(db, setSeed(db, 'comp_bench', { weight: 110, reps: 5, rpe: 8 }, makeCtx()));
+    const hb = suggestForSet(db, setsOf(db, `pb:2026-12-02:wed_hsq`)[0], '2026-12-02');
+    expect(hb.basis).toMatchObject({ targetReps: 8, targetRpe: 6.5 });
+    expect(hb.load).toBe(roundLoad(loadForTarget(conservativeE1RM(170, 5, 8) * 0.925, 8, 6.5), 2.5, 'nearest'));
+    const sng = suggestForSet(db, setsOf(db, `pb:${MON}:mon_sng`)[0], MON);
+    expect(sng.basis?.targetRpe).toBe(7);
+  });
+  it('예전 규칙으로 @8에서 증량된 하이바는 다시 판정해 유지로 되돌림, 직접 바꾼 중량은 그대로', () => {
+    let db = makeDb();
+    const date = '2026-12-02'; const ctx = ctxAt(date);
+    for (const s of setsOf(db, `pb:${date}:wed_hsq`)) db = run(db, recordSet(db, { plannedSetId: s.id, exerciseId: 'highbar_squat', date, weight: 130, reps: 10, rpe: 8 }, ctx));
+    db = run(db, endSession(db, activeSession(db)!.id, ctx).patch);
+    // 예전 규칙의 결과를 흉내: 증량 132.5
+    const st = db.exStates.highbar_squat;
+    db = { ...db, exStates: { ...db.exStates, highbar_squat: { ...st, nextLoad: 132.5, lastDecision: { ...st.lastDecision!, action: 'increase', nextLoad: 132.5 } } } };
+    const targets = dpRecheckTargets(db);
+    expect(targets).toEqual([`pb:${date}:wed_hsq`]);
+    db = run(db, evaluateProgression(db, targets[0], ctx));
+    expect(db.exStates.highbar_squat).toMatchObject({ nextLoad: 130 });
+    expect(db.exStates.highbar_squat.lastDecision?.action).toBe('hold');
+    // 사용자가 직접 지정했으면 건드리지 않음
+    const manual = { ...db, exStates: { ...db.exStates, highbar_squat: { ...st, nextLoad: 127.5, lastDecision: { ...st.lastDecision!, action: 'increase' as const, nextLoad: 132.5 } } } };
+    expect(dpRecheckTargets(manual)).toEqual([]);
   });
 });

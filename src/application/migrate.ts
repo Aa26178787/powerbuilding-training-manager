@@ -154,3 +154,25 @@ export const migrateV19D = (db: Db, ctx: Ctx): Patch | null => {
   const v = fromTodayVersion(db, ctx, days, '고립 보조 운동 @8~9(상한 9), Stop-and-go Bench 5세트')!;
   return { ...v, settings: marker };
 };
+
+export const MIGRATION_V19E = 'v19e-dp-target-recheck';
+
+/**
+ * Double Progression 판정 기준을 목표 RPE 상단으로 바꾼 뒤, 예전 규칙으로 이미 증량된 운동을 다시 판정할 처방 목록.
+ * 직전 판정이 증량이고, 그 세션 최고 RPE가 목표 상단을 넘었고, 사용자가 다음 중량을 직접 바꾸지 않은 경우만.
+ */
+export const dpRecheckTargets = (db: Db): string[] => {
+  if (db.settings.migrations?.includes(MIGRATION_V19E)) return [];
+  const out: string[] = [];
+  for (const st of Object.values(db.exStates)) {
+    const d = st.lastDecision;
+    if (!d || d.action !== 'increase' || st.nextLoad !== d.nextLoad) continue;
+    const inst = db.instances[d.instanceId];
+    if (!inst || inst.model !== 'double_progression' || inst.deload) continue;
+    const g = inst.groups[0];
+    const goal = Math.min(g.targetRpeMax ?? g.targetRpe ?? g.rpeCap, g.rpeCap);
+    const rpes = Object.values(db.performed).filter((p) => !p.deleted && p.instanceId === inst.id && p.plannedSetId !== null && p.type !== 'warmup' && !p.assist && p.rpe !== undefined).map((p) => p.rpe as number);
+    if (rpes.length && Math.max(...rpes) > goal) out.push(inst.id);
+  }
+  return out;
+};

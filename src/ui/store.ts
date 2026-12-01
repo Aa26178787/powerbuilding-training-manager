@@ -1,5 +1,6 @@
 // UI 상태 저장소: 메모리 Db + IndexedDB 반영 + 다중 탭 단일 쓰기 권한
-import { migrateNames, migrateV19B, migrateV19C, migrateV19D } from '../application/migrate';
+import { dpRecheckTargets, migrateNames, migrateV19B, migrateV19C, migrateV19D, MIGRATION_V19E } from '../application/migrate';
+import { evaluateProgression } from '../application/session';
 import { useSyncExternalStore } from 'react';
 import type { IDBPDatabase } from 'idb';
 import type { Db, ISODate, Patch } from '../domain/types';
@@ -84,6 +85,12 @@ export const initApp = async () => {
     // 고립 보조 @8~9(상한 9), SnG 5세트(오늘부터). 한 번만
     const v19d = migrateV19D(db, makeCtx());
     if (v19d) { await commitPatch(idb, v19d); db = applyPatch(db, v19d); }
+    // 예전 규칙(상한 기준)으로 증량된 Double Progression을 목표 RPE 기준으로 다시 판정. 한 번만
+    if (!db.settings.migrations?.includes(MIGRATION_V19E)) {
+      for (const iid of dpRecheckTargets(db)) { const p = evaluateProgression(db, iid, makeCtx()); await commitPatch(idb, p); db = applyPatch(db, p); }
+      const mk: Patch = { settings: { migrations: [...(db.settings.migrations ?? []), MIGRATION_V19E] } };
+      await commitPatch(idb, mk); db = applyPatch(db, mk);
+    }
     // 표시 이름 정리(Competition → Comp). 사용자가 바꾼 이름은 그대로
     const names = migrateNames(db);
     if (names) { await commitPatch(idb, names); db = applyPatch(db, names); }

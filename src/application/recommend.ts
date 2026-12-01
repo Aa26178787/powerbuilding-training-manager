@@ -137,7 +137,9 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
   // 첫 작업 세트 기준: Top Set은 목표 반복 @7.5, 그 외는 반복 하한 @7(High-bar 등 목표가 더 낮으면 그 값)
   const isTop = set.type === 'top';
   const startReps = isTop ? (set.reps ?? 1) : (set.repMin ?? set.reps ?? 1);
-  const startRpe = isTop ? (set.targetRpe ?? 7.5) : Math.min(7, set.targetRpeMax ?? set.targetRpe ?? 7);
+  // 첫 중량은 목표 범위 아래쪽(최대 @7)으로: 세트가 쌓이며 RPE가 오를 여유를 둔다(하이바 @6.5~7 → @6.5)
+  const spec = inst.groups.find((g) => g.type === set.type);
+  const startRpe = isTop ? (set.targetRpe ?? 7.5) : Math.min(7, spec?.targetRpeMin ?? set.targetRpe ?? 7);
   const targetReps = set.reps ?? set.repMax ?? 1;
   const targetRpe = set.targetRpe ?? 7.5;
 
