@@ -381,6 +381,9 @@ export interface CoefficientRecord {
   override?: 'include' | 'exclude' | null;
   /** kind=manual일 때 사용자가 지정한 계수 */
   manualK?: number;
+  /** 관측 당시 첫 Backoff 목표 RPE와 적용 정책 버전(정책이 바뀐 관측을 구분) */
+  targetRpe?: number;
+  policyVersion?: string | null;
 }
 
 export interface ArmPrescription {
@@ -505,6 +508,23 @@ export interface Settings {
   migrations?: string[];
   /** 디로드: 지금 적용 중인 기간(되돌리기용 원본 포함), 지난 기간, 넘긴 제안 */
   deload?: DeloadSettings;
+  /** Comp SBD Backoff 강도 정책(켜고 끌 수 있음). 없으면 기본값 */
+  backoffPolicy?: BackoffPolicySettings;
+  /** 훈련 적응도 자기평가(계산계수에 곱하지 않음, 기록과 비교용) */
+  trainingProfile?: TrainingProfile;
+}
+
+export type ToleranceLevel = 'low' | 'medium' | 'high' | 'unknown';
+export interface TrainingProfile { volume: ToleranceLevel; intensity: ToleranceLevel; technical: ToleranceLevel }
+export interface BackoffPolicySettings {
+  enabled: boolean;
+  /** 첫 Backoff 계산용 목표 RPE(화면은 6~6.5) */
+  targetRpe: number;
+  /** 운동별 Top Set 대비 Backoff 시작 중량 상한 */
+  ratioCap: Record<string, number>;
+  /** Model B(Joey식) 비교 비율. null = 미설정 */
+  joeyRatio: Record<string, number | null>;
+  fatigue: { lastRpeMax: number; driftWarn: number; streak: number };
 }
 
 export interface DeloadPeriod { from: ISODate; to: ISODate; appliedAt: ISODateTime; reason: string }

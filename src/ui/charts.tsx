@@ -21,7 +21,7 @@ export const LineChart = ({ labels, series, unit, hollow, title }: {
   const x = (i: number) => (labels.length === 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (labels.length - 1));
   const y = (v: number) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const ticks = [lo + pad, (lo + hi) / 2, hi - pad];
-  const fmt = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)).replace(/\.0$/, '');
+  const fmt = (v0: number) => { const v = Math.abs(v0) < 0.05 ? 0 : v0; return (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)).replace(/\.0$/, ''); };
   const onMove = (e: React.PointerEvent) => {
     const box = ref.current?.getBoundingClientRect();
     if (!box) return;
@@ -75,7 +75,7 @@ export const LineChart = ({ labels, series, unit, hollow, title }: {
       <details className="mt-1">
         <summary className="tap flex cursor-pointer items-center text-xs text-dust">표로 보기</summary>
         <table className="num w-full text-xs">
-          <thead><tr className="text-left text-dust"><th className="py-1 font-normal">날짜</th>{series.map((s) => <th key={s.name} className="py-1 text-right font-normal">{s.name} ({unit})</th>)}</tr></thead>
+          <thead><tr className="text-left text-dust"><th className="py-1 font-normal">날짜</th>{series.map((s) => <th key={s.name} className="py-1 text-right font-normal">{s.name}{unit ? ` (${unit})` : ''}</th>)}</tr></thead>
           <tbody>{labels.map((l, i) => <tr key={i} className="border-t border-rail"><td className="py-1">{l}{hollow?.[i] ? ' *' : ''}</td>{series.map((s) => <td key={s.name} className="py-1 text-right">{s.values[i] === null ? '—' : fmt(s.values[i] as number)}</td>)}</tr>)}</tbody>
         </table>
         {hollow?.some(Boolean) && <p className="mt-1 text-xs text-dust">* 이상 태그가 있는 기록(그래프에서 속이 빈 점)</p>}

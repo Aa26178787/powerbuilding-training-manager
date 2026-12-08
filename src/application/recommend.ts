@@ -4,6 +4,8 @@ import { plateUnitSetup } from '../domain/slots';
 import { LB, lbStepFor, unitOfEx } from '../domain/units';
 import type { Db, Exercise, ISODate, PerformedSet, PlannedSet } from '../domain/types';
 import { recommendBackoff } from '../engine/backoff';
+import { evaluateBackoffFatigue, recommendNextBackoffSet, recommendPolicyBackoff, PolicyBackoff } from '../engine/backoffPolicy';
+import { driftHistory, policyFor } from './backoffPolicy';
 import { validateSetInput, FORMULA_VERSION } from '../engine/e1rm';
 import {
   armPercentLoad, calculateConservativeE1RM, calculateTargetLoad, estimateVariationLoad, estimateWeightedBodyweightLoad, recommendNextSetLoad,
@@ -33,6 +35,12 @@ export interface Suggestion {
   personalized?: boolean;
   /** 지난 세션 판정에 Fast-track이 적용됐는지 */
   fastTrack?: boolean;
+  /** Comp SBD 첫 Backoff: RTS + 비율 상한 계산 근거 */
+  backoff?: PolicyBackoff & { targetMin: number; targetMax: number };
+  /** Backoff 진행 중: 완료율, 같은 중량이면 마지막 세트 예상 RPE, 피로 경고 */
+  progress?: { done: number; total: number; predictedFinal: number | null; confidence: 'low' | 'normal'; warnings: string[] };
+  /** 선택지로 보여 줄 다른 중량(가벼울 때 소폭 증량) */
+  altLoad?: number;
 }
 
 export const livePerformed = (db: Db, pred: (p: PerformedSet) => boolean): PerformedSet[] =>
@@ -157,6 +165,35 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
     if (!top || top.weight === null || top.reps === undefined || top.rpe === undefined) return { load: null, kind: 'none', message: 'Top Set의 중량·반복·RPE를 기록하면 계산합니다' };
     const backoffs = done.filter((p) => p.type === 'backoff');
     const lastBo = backoffs[backoffs.length - 1];
+    const pol = ex.loadMode === 'external' ? policyFor(db, inst.id) : null;
+    if (pol && !backoffs.length) {
+      // 1~6단계: RTS(개인계수) → 비율 상한 → 마지막에 내림
+      try {
+        const step = stepOf(db, ex);
+        const r = recommendPolicyBackoff({ topWeight: top.weight, topReps: top.reps, topRpe: top.rpe, targetReps, targetRpe: pol.targetRpe, personalCoefficient: st?.k ?? 1, capRatio: pol.capRatio, step, joeyRatio: pol.joeyRatio });
+        const policy = { version: pol.version, targetRpe: pol.targetRpe, min: pol.min, max: pol.max, capRatio: pol.capRatio, joeyRatio: pol.joeyRatio };
+        return {
+          load: r.rounded, kind: 'backoff', round: { raw: r.raw, mode: 'floor', step }, personalized: r.k !== 1,
+          basis: { e1rm: r.e1rmConservative, kIndividual: r.k, targetReps, targetRpe: pol.targetRpe, raw: r.raw },
+          backoff: { ...r, targetMin: pol.min, targetMax: pol.max },
+          message: `Top ${top.weight}kg×${top.reps} @${top.rpe} 기준 ${targetReps}회 @${pol.min}~${pol.max}. RTS 계산값과 Top의 ${Math.round(pol.capRatio * 1000) / 10}% 중 낮은 쪽을 내림`,
+          detail: { formulaVersion: r.formulaVersion, policy, modelA: { rtsRaw: r.rtsRaw, personalRaw: r.personalRaw, k: r.k, capRatio: r.capRatio, capLoad: r.capLoad, capApplied: r.capApplied, raw: r.raw, rounded: r.rounded, step }, modelB: r.modelB, e1rmConservative: r.e1rmConservative },
+        };
+      } catch (e) {
+        return { load: null, kind: 'none', message: (e as Error).message };
+      }
+    }
+    if (pol && lastBo && lastBo.weight !== null && lastBo.rpe !== undefined) {
+      const total = Object.values(db.plannedSets).filter((s) => s.instanceId === inst.id && s.type === 'backoff' && s.status !== 'removed' && s.status !== 'excused').length;
+      const remaining = Object.values(db.plannedSets).filter((s) => s.instanceId === inst.id && s.type === 'backoff' && s.status === 'planned').length;
+      const a = recommendNextBackoffSet({ load: lastBo.weight, reps: targetReps, done: backoffs, remaining, rpeCap: set.rpeCap, defaultDrift: drift, history: driftHistory(db, ex.id, sessionDate), step: stepOf(db, ex) });
+      const f = evaluateBackoffFatigue(backoffs, pol.fatigue);
+      return {
+        load: a.load, kind: 'next_set', message: a.reason, offerStop: a.offerStop, action: a.action, altLoad: a.altLoad,
+        progress: { done: backoffs.length, total, predictedFinal: a.predictedFinal, confidence: a.confidence, warnings: f.messages },
+        detail: { ...a, fatigue: f, policy: { version: pol.version } },
+      };
+    }
     if (!lastBo || lastBo.weight === null || lastBo.rpe === undefined) {
       try {
         const r = recommendBackoff({ topWeight: top.weight, topReps: top.reps, topRpe: top.rpe, backoffReps: targetReps, backoffTargetRpe: targetRpe, k: st?.k ?? 1, increment: stepOf(db, ex), rounding: modeOf(db, ex, 'backoff'), bodyweight: bwArg });

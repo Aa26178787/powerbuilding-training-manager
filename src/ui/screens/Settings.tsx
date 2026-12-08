@@ -1,6 +1,9 @@
 // 설정·데이터: 프로필, 기준 기록, 증량 단위, 백업·복원, 저장소 상태
 import { useEffect, useState } from 'react';
-import type { Db, ExerciseState, ISODate, Patch } from '../../domain/types';
+import type { Db, ExerciseState, ISODate, Patch, ToleranceLevel } from '../../domain/types';
+import { BACKOFF_CAP_RANGE } from '../../domain/defaults';
+import { bpSettings } from '../../application/backoffPolicy';
+import { BACKOFF_LIFTS, TARGET_LABEL, updateBackoffPolicy } from '../../application/backoffAnalysis';
 import { fmtDateKo, isISODate, weekStart } from '../../engine/dates';
 import { DEFAULT_ROUNDING_POLICY, minBarbellStep, PlateStock, ROUND_KIND_KO, RoundKind } from '../../engine/rounding';
 import { setSeed } from '../../application/session';
@@ -321,10 +324,67 @@ export const SettingsScreen = () => {
         <p className="pb-2 text-xs text-dust">개인 보정계수와 학습 설정은 더보기의 모델 실험실에서 봅니다.</p>
       </div>
 
+      <BackoffPolicyEditor db={db} />
+
       <SectionTitle>초기화</SectionTitle>
       <Btn kind="danger" className="w-full" onClick={async () => { if (await ask('이 기기의 모든 기록·계획·ARM 데이터를 지웁니다. 되돌릴 수 없습니다. 먼저 백업했는지 확인하세요.', '모두 지우기')) void wipeAll(); }}>모든 데이터 지우기</Btn>
       <p className="mt-6 text-center text-xs text-dust">Powerbuilding Training Manager<br />빌드 {__BUILD_ID__}. 외부 분석·추적 스크립트를 쓰지 않습니다.</p>
       <FontStatus />
     </div>
+  );
+};
+
+const LIFT_NAME: Record<string, string> = { comp_squat: 'Squat', comp_bench: 'Bench', conv_dl: 'Conventional' };
+const capOptions = (id: string) => { const [lo, hi] = BACKOFF_CAP_RANGE[id]; const out: number[] = []; for (let v = Math.round(lo * 100); v <= Math.round(hi * 100); v += 1) out.push(v / 100); return out; };
+const LEVELS: [ToleranceLevel, string][] = [['unknown', 'Unknown'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
+
+/** Comp SBD Backoff 정책: 켜기/끄기, 계산 목표 RPE, 비율 상한, 비교 모델 비율, 피로 경고, 훈련 적응도 자기평가 */
+const BackoffPolicyEditor = ({ db }: { db: Db }) => {
+  const bp = bpSettings(db);
+  const prof = db.settings.trainingProfile ?? { volume: 'unknown', intensity: 'unknown', technical: 'unknown' };
+  const upd = (c: Parameters<typeof updateBackoffPolicy>[1]) => void run((d) => updateBackoffPolicy(d, c));
+  return (
+    <>
+      <SectionTitle>Comp SBD Backoff</SectionTitle>
+      <div className="rounded-xl bg-steel px-3 py-1">
+        <Row label="RTS + 비율 상한 정책">
+          <select className="field w-28" value={bp.enabled ? 'on' : 'off'} aria-label="Backoff 정책" onChange={(e) => upd({ enabled: e.target.value === 'on' })}><option value="on">켜기</option><option value="off">끄기(예전 @7)</option></select>
+        </Row>
+        <p className="pb-2 text-xs leading-[1.5] text-dust">첫 Backoff를 @{TARGET_LABEL}로 잡고, RTS 계산값과 Top Set 대비 상한 중 낮은 값을 내림합니다. 이미 첫 Backoff를 기록한 세션은 당시 규칙을 유지합니다.</p>
+        <Row label="계산용 목표 RPE">
+          <select className="field num w-24" value={bp.targetRpe} aria-label="Backoff 계산 목표 RPE" onChange={(e) => upd({ targetRpe: Number(e.target.value) })}>{[6, 6.25, 6.5].map((n) => <option key={n} value={n}>@{n}</option>)}</select>
+        </Row>
+        {BACKOFF_LIFTS.map((id) => (
+          <Row key={id} label={`${LIFT_NAME[id]} 상한`}>
+            <span className="flex gap-1.5">
+              <select className="field num w-24" value={bp.ratioCap[id]} aria-label={`${LIFT_NAME[id]} 비율 상한`} onChange={(e) => upd({ ratioCap: { [id]: Number(e.target.value) } })}>{capOptions(id).map((n) => <option key={n} value={n}>{Math.round(n * 100)}%</option>)}</select>
+              <select className="field num w-28" value={bp.joeyRatio[id] ?? ''} aria-label={`${LIFT_NAME[id]} 비교 모델 비율`} onChange={(e) => upd({ joeyRatio: { [id]: e.target.value === '' ? null : Number(e.target.value) } })}>
+                <option value="">B 미설정</option>{[0.86, 0.88, 0.9, 0.92, 0.94].map((n) => <option key={n} value={n}>B {Math.round(n * 100)}%</option>)}
+              </select>
+            </span>
+          </Row>
+        ))}
+        <p className="pb-2 text-xs leading-[1.5] text-dust">B는 Joey식 Top Set × 비율 비교 모델입니다. 처방에는 쓰지 않고 분석에서 예측 오차만 비교합니다.</p>
+        <Row label="마지막 Backoff 경고">
+          <select className="field num w-24" value={bp.fatigue.lastRpeMax} aria-label="마지막 Backoff 경고 RPE" onChange={(e) => upd({ fatigue: { lastRpeMax: Number(e.target.value) } })}>{[7.5, 8, 8.5, 9].map((n) => <option key={n} value={n}>@{n} 초과</option>)}</select>
+        </Row>
+        <Row label="RPE Drift 경고">
+          <select className="field num w-24" value={bp.fatigue.driftWarn} aria-label="RPE Drift 경고" onChange={(e) => upd({ fatigue: { driftWarn: Number(e.target.value) } })}>{[1, 1.5, 2, 2.5, 3].map((n) => <option key={n} value={n}>+{n} 이상</option>)}</select>
+        </Row>
+        <Row label="검토 알림(연속 세션)">
+          <select className="field num w-24" value={bp.fatigue.streak} aria-label="연속 Drift 검토 세션 수" onChange={(e) => upd({ fatigue: { streak: Number(e.target.value) } })}>{[2, 3].map((n) => <option key={n} value={n}>{n}회</option>)}</select>
+        </Row>
+        <p className="pb-2 text-xs text-dust">경고는 알림만 합니다. 디로드나 세트 삭제를 자동으로 하지 않습니다.</p>
+      </div>
+
+      <SectionTitle>훈련 적응도</SectionTitle><p className="-mt-1 pb-2 text-xs text-dust">자기평가입니다. 중량 계산에는 곱하지 않고, 분석에서 기록과 맞는지 비교합니다.</p>
+      <div className="rounded-xl bg-steel px-3 py-1">
+        {([['volume', 'Volume Tolerance', '같은 중량을 여러 세트 할 때 RPE가 덜 오르는 편'], ['intensity', 'Intensity Tolerance', 'Top Set 뒤에도 Backoff 수행이 잘 유지되는 편'], ['technical', 'Technical Consistency', '무겁거나 후반 세트에도 ROM·기술이 안정적인 편']] as const).map(([k, l, d]) => (
+          <Row key={k} label={<span><span className="block">{l}</span><span className="block text-[11px] text-dust">{d}</span></span>}>
+            <select className="field w-28" value={prof[k]} aria-label={l} onChange={(e) => void run(() => ({ settings: { trainingProfile: { ...prof, [k]: e.target.value as ToleranceLevel } } }))}>{LEVELS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
+          </Row>
+        ))}
+      </div>
+    </>
   );
 };

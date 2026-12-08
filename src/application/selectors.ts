@@ -2,6 +2,7 @@
 import type { Db, Exercise, ISODate, PerformedSet, PlannedSet, PrescriptionInstance, Workout } from '../domain/types';
 import { armDayAdherence, calculateAchievement } from '../engine/achievement';
 import { deriveWorkoutStatus, WorkoutStatus } from '../engine/status';
+import { withPolicyTarget } from './backoffPolicy';
 
 export interface DayGroupView {
   instance: PrescriptionInstance;
@@ -28,7 +29,7 @@ export const dayView = (db: Db, date: ISODate): DayGroupView[] => {
       g = { instance, workout, exercise, sets: [], performed: {}, extras: [], movedFrom: instance.originalDate !== date ? instance.originalDate : null };
       groups.set(instance.id, g);
     }
-    g.sets.push(s);
+    g.sets.push(withPolicyTarget(db, s));
   }
   // 원본 누락으로 세트가 없는 ARM 처방도 카드로 보여 준다
   for (const inst of Object.values(db.instances)) {

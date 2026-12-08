@@ -1,6 +1,6 @@
 // V1.9 기본 프리셋 — 운동 목록, 요일별 처방, 기본 설정
 import { MUSCLE_NAMES, muscleWeightsOf } from './slots';
-import type { Exercise, ProgramDayTemplate, ProgramVersion, SetGroupSpec, Settings, PrescriptionTemplate } from './types';
+import type { Exercise, ProgramDayTemplate, ProgramVersion, SetGroupSpec, Settings, PrescriptionTemplate, BackoffPolicySettings } from './types';
 
 const ex = (
   id: string, name: string, role: Exercise['role'], pattern: Exercise['pattern'],
@@ -237,6 +237,18 @@ export const DEFAULT_SETTINGS: Settings = {
   rpeDriftPerSet: 0.5,
   ema: { lambdaStrength: 0.15, lambdaVariation: 0.1, clampPct: 5 },
 };
+
+/** Comp SBD Backoff 정책 기본값. 비율 상한 설정 범위는 BACKOFF_CAP_RANGE */
+export const DEFAULT_BACKOFF_POLICY: BackoffPolicySettings = {
+  enabled: true,
+  targetRpe: 6.25,
+  ratioCap: { comp_squat: 0.95, comp_bench: 0.95, conv_dl: 0.93 },
+  joeyRatio: { comp_squat: 0.92, comp_bench: 0.9, conv_dl: null },
+  fatigue: { lastRpeMax: 8, driftWarn: 2, streak: 2 },
+};
+export const BACKOFF_CAP_RANGE: Record<string, [number, number]> = { comp_squat: [0.92, 0.95], comp_bench: [0.92, 0.95], conv_dl: [0.9, 0.93] };
+/** 화면에 보이는 첫 Backoff 목표 범위 */
+export const BACKOFF_TARGET_RANGE: [number, number] = [6, 6.5];
 
 /** 통합 SBD 프로그램과 겹쳐 활성 ARM 뷰에서 제외하는 운동(OCR 오타 허용) */
 export const isArmOverlapExercise = (name: string): boolean => {

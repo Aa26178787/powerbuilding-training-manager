@@ -57,9 +57,9 @@ describe('개인화 계수 학습 (FR-034, FR-035, TC-020)', () => {
   });
   it('세션 기록 → 관측 생성 → k 갱신 → 다음 Backoff 추천에 반영', () => {
     let { db, bo } = squatSession(makeDb(), START, 150, 8, 8); // 추천 Backoff가 @7 목표인데 실제 @8
-    expect(bo).toBe(142.5);
+    expect(bo).toBe(137.5);
     const rec = db.coeffs[`k:pb:${START}:mon_sq`];
-    expect(rec).toMatchObject({ kind: 'observation', obsLoad: 142.5, obsRpe: 8, autoValid: true });
+    expect(rec).toMatchObject({ kind: 'observation', obsLoad: 137.5, obsRpe: 8, autoValid: true, targetRpe: 6.25, policyVersion: 'bo-cap-1.0.0' });
     const k1 = db.exStates.comp_squat.k;
     expect(k1).toBeLessThan(1);
     expect(k1).toBeCloseTo(coefficientEvaluation(db, 'comp_squat').k, 12);
@@ -69,7 +69,7 @@ describe('개인화 계수 학습 (FR-034, FR-035, TC-020)', () => {
     // 반올림 전 추천값이 계수만큼 내려간다(반올림 후에는 같은 단위에 머물 수 있음)
     const raws = Object.values(db.recs).filter((r) => r.kind === 'backoff').sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((r) => r.rawLoad as number);
     expect(raws[1]).toBeCloseTo(raws[0] * k1, 6);
-    expect(second.bo).toBeLessThanOrEqual(142.5);
+    expect(second.bo).toBeLessThanOrEqual(137.5);
     expect(Object.values(db.coeffs).length).toBe(2);
     const ev = coefficientEvaluation(db, 'comp_squat');
     expect(ev.n).toBe(2);

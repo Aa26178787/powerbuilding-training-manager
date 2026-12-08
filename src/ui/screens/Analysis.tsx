@@ -10,8 +10,10 @@ import { dispNum, localizeKg, unitOfEx } from '../../domain/units';
 import { movementName, slotById } from '../../domain/slots';
 import { exerciseTrend, fatigueReport, muscleVolume, weeklyAchievementTrend } from '../../application/analysis';
 import { run, toast, todayStr, useApp } from '../store';
-import { Btn, Chip, Empty, Row, SectionTitle, Sheet, U } from '../components';
+import { Btn, Chip, cx, Empty, Row, SectionTitle, Sheet, U } from '../components';
 import { LineChart, StackedBars } from '../charts';
+import { BACKOFF_LIFTS, backoffSummary, profileEvidence } from '../../application/backoffAnalysis';
+import type { ModelMetrics } from '../../engine/backoffPolicy';
 
 const MUSCLE_KO = Object.fromEntries(MUSCLES);
 const md = (d: ISODate) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
@@ -149,6 +151,8 @@ export const AnalysisScreen = () => {
         {ex && ex.role !== 'arm' && <Btn className="mt-3 w-full" onClick={() => setEditEx(ex)}>이 운동의 근육군 가중치 편집</Btn>}
       </div>
 
+      <BackoffAnalysis />
+
       <SectionTitle>주간 달성률 추이</SectionTitle>
       <div className="rounded-xl bg-steel p-3">
         {weekly.length === 0 ? <Empty>계획이 있는 주가 아직 없습니다.</Empty> : (
@@ -160,5 +164,94 @@ export const AnalysisScreen = () => {
       </div>
       {editEx && <WeightEditor ex={editEx} onClose={() => setEditEx(null)} />}
     </div>
+  );
+};
+
+const LIFT_KO: Record<string, string> = { comp_squat: 'Squat', comp_bench: 'Bench', conv_dl: 'Conventional' };
+const LEVEL_KO: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', unknown: 'Unknown' };
+const n2 = (v: number | null) => (v === null ? '—' : (Math.round(v * 100) / 100).toString());
+const pctTxt = (v: number | null, n: number) => (v === null ? '—' : `${Math.round(v * 100)}% (${n})`);
+const r1 = (v: number) => Math.round(v * 10) / 10;
+
+/** Comp SBD Backoff: 첫·마지막 RPE, Drift, 모델 A/B 예측 오차, Backoff/Top 비율, 세트별 기록, 훈련 적응도 */
+const BackoffAnalysis = () => {
+  const { db } = useApp();
+  const [lift, setLift] = useState<string>('comp_squat');
+  if (!db) return null;
+  const sum = backoffSummary(db, lift);
+  const ss = sum.sessions;
+  const labels = ss.map((s) => md(s.date));
+  const firstRpe = ss.map((s) => s.rows[0]?.rpe ?? null);
+  const lastRpe = ss.map((s) => { const r = s.rows.filter((x) => x.rpe !== undefined); return r.length ? (r[r.length - 1].rpe as number) : null; });
+  const drift = ss.map((s) => (s.fatigue.drift.comparable ? s.fatigue.drift.drift : null));
+  const cmpRows = sum.comparison.rows;
+  const errA = cmpRows.map((r) => r1(r.actual - r.predA));
+  const errB = cmpRows.map((r) => (r.predB === null ? null : r1(r.actual - r.predB)));
+  const ratio = ss.map((s) => (s.ratio === null ? null : r1(s.ratio * 100)));
+  const latest = ss[ss.length - 1];
+  const ev = profileEvidence(db);
+  const self = db.settings.trainingProfile;
+  const metricRow = (label: string, f: (m: ModelMetrics) => string) => (
+    <tr className="border-t border-rail"><td className="py-1.5 text-dust">{label}</td><td className="py-1.5 text-right">{f(sum.comparison.A)}</td><td className="py-1.5 text-right">{f(sum.comparison.B)}</td></tr>
+  );
+  return (
+    <>
+      <SectionTitle>Backoff 분석</SectionTitle>
+      <div className="mb-2 flex gap-1.5" role="radiogroup" aria-label="Backoff 분석 운동">
+        {BACKOFF_LIFTS.map((id) => <Chip key={id} role="radio" aria-checked={lift === id} className={cx(lift === id && '!bg-chalk !text-iron')} onClick={() => setLift(id)}>{LIFT_KO[id]}</Chip>)}
+      </div>
+      <div className="rounded-xl bg-steel p-3">
+        {ss.length === 0 ? <p className="text-sm text-dust">Top Set 뒤 Backoff 기록이 쌓이면 여기에 보입니다.</p> : (<>
+          {sum.review && <p className="mb-2 rounded-lg border border-p15/60 p-2.5 text-[13px]">{sum.review}</p>}
+          <div className="text-sm font-bold">첫·마지막 Backoff RPE</div>
+          <LineChart title="첫·마지막 Backoff RPE" unit="" labels={labels} series={[{ name: '첫 세트', color: 'c1', values: firstRpe }, { name: '마지막 세트', color: 'c2', values: lastRpe }]} />
+          <div className="mt-3 text-sm font-bold">세션별 RPE Drift</div>
+          <p className="mb-1 text-xs text-dust">같은 중량·반복으로 한 세션만 표시합니다. 중량을 바꾼 세션은 비어 있습니다.</p>
+          {drift.some((v) => v !== null) ? <LineChart title="세션별 RPE Drift" unit="" labels={labels} series={[{ name: 'Drift', color: 'c1', values: drift }]} /> : <p className="text-xs text-dust">비교 가능한 세션이 아직 없습니다.</p>}
+          <div className="mt-3 text-sm font-bold">모델 예측 오차 (실제 − 예측)</div>
+          <p className="mb-1 text-xs text-dust">실제로 든 첫 Backoff 중량에서 각 모델이 예측한 RPE와 비교합니다. 0보다 크면 실제가 더 힘들었다는 뜻입니다.</p>
+          {cmpRows.length ? <LineChart title="모델 예측 오차" unit="" labels={cmpRows.map((r) => md(r.date))} series={[{ name: 'A: RTS 개인화', color: 'c1', values: errA }, ...(errB.some((v) => v !== null) ? [{ name: 'B: 비율', color: 'c2' as const, values: errB }] : [])]} /> : <p className="text-xs text-dust">정상 수행한 첫 Backoff 기록이 아직 없습니다.</p>}
+          <table className="num mt-2 w-full text-[12.5px]">
+            <thead><tr className="text-left text-dust"><th className="py-1 font-normal">지표</th><th className="py-1 text-right font-normal">A: RTS 개인화</th><th className="py-1 text-right font-normal">B: 비율</th></tr></thead>
+            <tbody>
+              {metricRow('관측 수', (m) => String(m.n))}
+              {metricRow('RPE MAE', (m) => n2(m.mae))}
+              {metricRow('평균 편향', (m) => n2(m.bias))}
+              {metricRow('목표 범위 적중', (m) => pctTxt(m.hitRate, m.hitN))}
+              {metricRow('과중량 추천(추정)', (m) => pctTxt(m.overRate, m.overN))}
+            </tbody>
+          </table>
+          <p className="mt-1 text-xs leading-[1.5] text-dust">적중률은 그 모델의 추천 중량을 실제로 든 세션만 셉니다. 두 모델이 같은 RTS 변환을 쓰므로 비교가 완전히 독립적이지는 않습니다.</p>
+          <div className="mt-3 text-sm font-bold">Backoff ÷ Top 중량</div>
+          <LineChart title="Top 대비 첫 Backoff 중량 비율" unit="%" labels={labels} series={[{ name: '첫 Backoff 비율', color: 'c1', values: ratio }]} />
+          {latest && (<>
+            <div className="mt-3 text-sm font-bold">최근 세션 세트별 ({fmtDateKo(latest.date)})</div>
+            <table className="num mt-1 w-full text-[12.5px]">
+              <thead><tr className="text-left text-dust"><th className="py-1 font-normal">세트</th><th className="py-1 font-normal">중량×반복</th><th className="py-1 text-right font-normal">RPE</th><th className="py-1 text-right font-normal">간격</th><th className="py-1 text-right font-normal">종료</th></tr></thead>
+              <tbody>{latest.rows.map((r) => (
+                <tr key={r.setNo} className="border-t border-rail">
+                  <td className="py-1">{r.setNo}</td>
+                  <td className="py-1">{r.weight === null ? '—' : `${localizeKg(`${r.weight}kg`, unitOfEx(db.exercises[lift], db.settings))}×${r.reps ?? '-'}`}{r.weightChanged ? ' (변경)' : ''}</td>
+                  <td className="py-1 text-right">{r.rpe ?? '—'}</td>
+                  <td className="py-1 text-right">{r.restSec === null ? '—' : `${Math.floor(r.restSec / 60)}:${String(r.restSec % 60).padStart(2, '0')}`}</td>
+                  <td className="py-1 text-right">{r.flags.length ? '태그' : r.endReason}</td>
+                </tr>))}</tbody>
+            </table>
+            <p className="mt-1 text-xs text-dust">간격은 직전 세트 기록부터 이 세트 기록까지라 세트 수행 시간이 들어 있습니다.</p>
+          </>)}
+        </>)}
+      </div>
+
+      <SectionTitle>훈련 적응도</SectionTitle>
+      <ul className="divide-y divide-rail rounded-xl bg-steel px-3">
+        {ev.map((e) => (
+          <li key={e.key} className="py-2 text-sm">
+            <div className="flex items-center justify-between gap-2"><span>{e.label}</span><span className="num shrink-0 text-[13px]">자기평가 {LEVEL_KO[self?.[e.key] ?? 'unknown']}, 기록 {LEVEL_KO[e.data]}</span></div>
+            <div className="text-[11.5px] text-dust">{e.note}: {e.value === null ? `기록 부족(${e.n})` : `${n2(e.value)} (${e.n})`}</div>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-xs text-dust">자기평가는 설정에서 바꿉니다. 둘 다 중량 계산에는 쓰지 않습니다.</p>
+    </>
   );
 };

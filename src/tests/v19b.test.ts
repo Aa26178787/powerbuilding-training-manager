@@ -38,14 +38,14 @@ describe('데드리프트 B안', () => {
     const sets = setsOf(db, `pb:${TUE}:tue_conv`);
     expect(sets.map((s) => s.type)).toEqual(['top', 'backoff', 'backoff', 'backoff', 'backoff']);
     expect(sets[0]).toMatchObject({ reps: 4, targetRpe: 7.5, targetRpeMax: 8, rpeCap: 8 });
-    expect(sets[1]).toMatchObject({ reps: 4, targetRpe: 7, rpeCap: 8 });
+    expect(sets[1]).toMatchObject({ reps: 4, targetRpe: 7, rpeCap: 8 }); // 저장된 계획은 그대로, 계산·표시는 정책(@6~6.5)
     expect(db.exercises.conv_dl.increment).toBe(2.5);
     const top = suggestForSet(db, sets[0], TUE);
     expect(top.load).toBe(roundLoad(loadForTarget(conservativeE1RM(170, 4, 8), 4, 7.5), 2.5, 'nearest'));
     db = run(db, recordSet(db, { plannedSetId: sets[0].id, exerciseId: 'conv_dl', date: TUE, weight: top.load, reps: 4, rpe: 7.5 }, makeCtx(TUE)));
     const bo = suggestForSet(db, sets[1], TUE);
     expect(bo.kind).toBe('backoff');
-    expect(bo.load).toBe(roundLoad(loadForTarget(conservativeE1RM(top.load as number, 4, 7.5), 4, 7), 2.5, 'floor'));
+    expect(bo.load).toBe(roundLoad(Math.min(loadForTarget(conservativeE1RM(top.load as number, 4, 7.5), 4, 6.25), (top.load as number) * 0.93), 2.5, 'floor'));
     expect(bo.load!).toBeLessThan(top.load!);
   });
 

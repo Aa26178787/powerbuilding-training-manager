@@ -5,6 +5,7 @@ import { fastTrackLoad, INITIAL_LOAD_VERSION } from '../engine/initialLoad';
 import { Ctx, applyPatch, fail, mergePatches } from './ctx';
 import { bodyweightFor, incrementOf, livePerformed, modeOf, stepOf, suggestForSet } from './recommend';
 import { learnFromInstance } from './learning';
+import { COMPARE_VERSION, predictRPEAtLoad, predictRPEJoey } from '../engine/backoffPolicy';
 
 export const activeSession = (db: Db): Session | null =>
   Object.values(db.sessions).filter((s) => s.status === 'in_progress').sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0] ?? null;
@@ -59,6 +60,9 @@ const validateRecord = (db: Db, i: RecordInput) => {
  * 세트 완료 기록. 한 계획 세트는 한 번만 완료 처리한다(중복 탭·재시도·다중 탭 방어).
  * ARM 좌·우 별도 모드에서는 (세트, 팔) 조합당 한 번만 기록하고 양팔이 모두 기록되면 완료 처리한다.
  */
+const topWeightOf = (db: Db, instanceId: string): number | null =>
+  livePerformed(db, (p) => p.instanceId === instanceId && p.type === 'top' && p.plannedSetId !== null)[0]?.weight ?? null;
+
 export const recordSet = (db: Db, i: RecordInput, ctx: Ctx): Patch => {
   validateRecord(db, i);
   const planned = i.plannedSetId ? db.plannedSets[i.plannedSetId] ?? fail('계획 세트를 찾을 수 없습니다') : null;
@@ -105,6 +109,14 @@ export const recordSet = (db: Db, i: RecordInput, ctx: Ctx): Patch => {
         algorithmVersion: d.formulaVersion ?? PROGRESSION_VERSION, inputs: { ...(sug.detail ?? {}), basis: sug.basis }, rawLoad: sug.basis?.raw ?? d.raw ?? sug.load, roundedLoad: sug.load,
         acceptedLoad: i.weight, message: sug.message, createdAt: ctx.now, method: sug.method, confidence: sug.confidence, editReason: i.editReason,
       };
+      // 첫 Backoff(새 정책): 실제 수행 중량에서 두 모델이 예측한 RPE를 따로 저장(나중에 공식이 바뀌어도 당시 값 보존)
+      if (sug.backoff && i.weight !== null && i.weight > 0 && i.reps) {
+        const b = sug.backoff;
+        let predA: number | null = null; let predB: number | null = null;
+        try { predA = predictRPEAtLoad(b.e1rmConservative, b.k, i.weight, i.reps); } catch { predA = null; }
+        try { predB = b.modelB ? predictRPEJoey(planned.type === 'backoff' ? topWeightOf(db, planned.instanceId) ?? 0 : 0, b.modelB.ratio, sug.basis?.targetReps ?? i.reps, b.targetRpe, i.weight, i.reps) : null; } catch { predB = null; }
+        rec.inputs = { ...rec.inputs, comparison: { version: COMPARE_VERSION, actualLoad: i.weight, actualReps: i.reps, recA: b.rounded, recB: b.modelB?.rounded ?? null, predA, predB } };
+      }
     }
   }
   const perf: PerformedSet = {

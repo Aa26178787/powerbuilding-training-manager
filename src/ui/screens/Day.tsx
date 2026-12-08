@@ -58,7 +58,10 @@ const prescriptionText = (g: DayGroupView): string => {
   }
   return g.instance.groups.map((x) => {
     const reps = x.reps ? `${x.reps}` : `${x.repMin}~${x.repMax}`;
-    const rpe = x.targetRpeMin !== undefined && x.targetRpeMin !== x.targetRpeMax ? `@${x.targetRpeMin}~${x.targetRpeMax}` : x.targetRpe !== undefined ? `@${x.targetRpe}` : '';
+    // Backoff 정책이 적용되면 세트에 실린 목표(@6~6.5)를 보여 준다
+    const ps = x.type === 'backoff' ? g.sets.find((s) => s.type === 'backoff') : undefined;
+    const y = ps && ps.targetRpe !== undefined && ps.targetRpeMax !== undefined ? { ...x, targetRpeMin: ps.targetRpe, targetRpeMax: ps.targetRpeMax } : x;
+    const rpe = y.targetRpeMin !== undefined && y.targetRpeMin !== y.targetRpeMax ? `@${y.targetRpeMin}~${y.targetRpeMax}` : y.targetRpe !== undefined ? `@${y.targetRpe}` : '';
     const name = x.type === 'top' ? 'Top ' : x.type === 'backoff' ? 'Backoff ' : '';
     return `${name}${x.count}×${reps} ${rpe}`.trim();
   }).join(' + ');
@@ -134,11 +137,48 @@ const RecordSheet = ({ t, onClose }: { t: EditTarget; onClose: () => void }) => 
 /* ---------- 세트 표 공통 ---------- */
 
 /** 처방·추천 안내 한 줄. 감량 권고면 왼쪽 빨강 띠 */
-const Advice = ({ sug, onStop, openCount, disabled, u }: { sug: Suggestion; onStop: () => void; openCount: number; disabled: boolean; u: WeightUnit }) => {
+const pct = (r: number) => `${Math.round(r * 1000) / 10}%`;
+const Advice = ({ sug, onStop, onUse, openCount, disabled, u }: { sug: Suggestion; onStop: () => void; onUse: (kg: number) => void; openCount: number; disabled: boolean; u: WeightUnit }) => {
   const [why, setWhy] = useState(false);
   if (!sug.message) return null;
   const b = sug.basis;
   const rows: [string, string][] = [];
+  const bo = sug.backoff;
+  if (bo) {
+    // 첫 Backoff: RTS 계산 → 개인계수 → 비율 상한 → 내림
+    rows.push(['목표', `${b?.targetReps ?? ''}회 @${bo.targetMin}~${bo.targetMax} (계산 ${bo.targetRpe})`]);
+    rows.push(['Top 보수적 e1RM', fmtW(bo.e1rmConservative, u)]);
+    rows.push(['RTS 계산값', fmtW(bo.rtsRaw, u)]);
+    rows.push(['개인계수 적용', `${fmtW(bo.personalRaw, u)} (k ${bo.k.toFixed(3)})`]);
+    rows.push(['비율 상한', `${pct(bo.capRatio)}, ${fmtW(bo.capLoad, u)}`]);
+    rows.push(['최종 중량', `${fmtW(bo.rounded, u)} (${fmtW(bo.step, u)} 단위 내림)`]);
+    rows.push(['적용 정책', bo.capApplied ? 'RTS + Percentage Cap (상한 적용)' : 'RTS + Percentage Cap (RTS 값 사용)']);
+    rows.push(['비교 모델 B', bo.modelB ? `Top의 ${pct(bo.modelB.ratio)}, ${fmtW(bo.modelB.rounded, u)} (참고용)` : '비율 미설정']);
+  }
+  const pr = sug.progress;
+  const prog = pr && (
+    <div className="mt-1.5 space-y-0.5 text-[12px] leading-[1.45]">
+      <div className="num text-dust">Backoff {pr.done}/{pr.total}세트 완료{pr.predictedFinal !== null ? `, 같은 중량이면 마지막 세트 약 @${Math.round(pr.predictedFinal * 2) / 2}${pr.confidence === 'low' ? ' (참고값, 기록 부족)' : ''}` : ''}</div>
+      {pr.warnings.map((w) => <div key={w} className="text-p25">{w}</div>)}
+    </div>
+  );
+  if (bo) return (
+    <div className="mt-2.5">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          {sug.load !== null && <div className="flex items-baseline gap-2 text-[13px] leading-none font-semibold"><span>추천 <span className="num-d text-[18px]">{fmtKg(sug.load, u)}</span>{U(u)}</span><span className="text-[11px] font-normal text-dust">목표 @{bo.targetMin}~{bo.targetMax}</span></div>}
+          <p className="mt-1 text-[12.5px] leading-[1.45] text-dust">{localizeKg(sug.message, u)}</p>
+        </div>
+        <Chip onClick={() => setWhy(!why)} aria-expanded={why}>{why ? '접기' : '근거'}</Chip>
+      </div>
+      {why && (<Reveal>
+        <dl className="num mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 rounded-lg bg-deck px-3 py-2 text-[12px]">
+          {rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-dust">{k}</dt><dd className="text-right">{v}</dd></div>)}
+        </dl>
+        <p className="mt-1 text-[11px] leading-[1.45] text-dust">비율 상한은 안전장치라 개인계수 학습에 쓰지 않습니다. 계수는 실제로 든 첫 Backoff의 RPE로만 갱신합니다.</p></Reveal>
+      )}
+    </div>
+  );
   if (sug.method) rows.push(['산출 방법', METHOD_KO[sug.method]]);
   if (sug.confidence) rows.push(['추천 신뢰도', CONFIDENCE_KO[sug.confidence]]);
   if (b?.baseExercise) rows.push(['기준 운동', b.baseExercise]);
@@ -160,6 +200,8 @@ const Advice = ({ sug, onStop, openCount, disabled, u }: { sug: Suggestion; onSt
           )}
           {sug.round && sug.load !== null && <div className="num mt-1 text-[11.5px] text-dust">{localizeKg(roundingNote(sug.round.raw, sug.load, sug.round.mode, sug.round.step), u)}</div>}
           <p className={cx('text-[12.5px] leading-[1.45]', sug.load !== null && 'mt-1', sug.action === 'decrease' ? 'text-p25' : 'text-dust')}>{localizeKg(sug.message, u)}</p>
+          {prog}
+          {sug.altLoad !== undefined && <div className="mt-1.5 flex flex-wrap gap-1.5"><Chip disabled={disabled} onClick={() => onUse(sug.altLoad as number)}>{fmtKg(sug.altLoad, u)}{U(u)}로 올리기</Chip>{sug.load !== null && <Chip disabled={disabled} onClick={() => onUse(sug.load as number)}>{fmtKg(sug.load, u)}{U(u)} 유지</Chip>}</div>}
         </div>
         {(rows.length > 2 || sug.detail) && <Chip onClick={() => setWhy(!why)} aria-expanded={why}>{why ? '접기' : '근거'}</Chip>}
       </div>
@@ -476,7 +518,7 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
       {focused && active && sug?.needsCalibration && doneHere.length === 0 && !calib && <CalibratePanel db={db} g={g} date={date} sug={sug} disabled={disabled} onUse={(c) => { setCalib(c); if (c.load !== null) setWeight(String(c.load)); }} />}
       {focused && calib && <p className="num mt-2 text-[12px] text-dust">가벼운 세트로 정한 시작 중량 {calib.load === null ? '-' : fmtW(calib.load, wu)} (e1RM {fmtW(calib.e1rm, wu)}, 추정치) <button className="hit ml-1 underline-offset-2 text-chalk" onClick={() => setCalib(null)}>다시</button></p>}
       <SetStrip g={g} date={date} activeId={focused ? active?.id : undefined} onEdit={onEdit} labelOf={labelOf} valueOf={(perf) => short(perf[0], wu)} />
-      {focused && sug && sug.kind !== 'none' && <Advice sug={sug} onStop={stopRest} openCount={open.length} disabled={disabled} u={wu} />}
+      {focused && sug && sug.kind !== 'none' && <Advice sug={sug} onStop={stopRest} onUse={(kg) => setWeight(weightInput(kg, wu))} openCount={open.length} disabled={disabled} u={wu} />}
       {focused && sug?.kind === 'none' && sug.message && !(sug.needsCalibration && doneHere.length === 0) && <p className="mt-2.5 text-[12.5px] leading-[1.45] text-dust">{localizeKg(sug.message, wu)}</p>}
       {g.extras.length > 0 && <div className="num mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-dust"><span>계획 외 세트</span>{g.extras.map((p) => <Chip key={p.id} onClick={() => onEdit({ perf: p, group: g, date })}>{short(p, wu)}</Chip>)}</div>}
       {focused && active && (

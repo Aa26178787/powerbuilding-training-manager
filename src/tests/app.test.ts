@@ -43,7 +43,8 @@ describe('세트 기록·추천 (TC-001~003, TC-013)', () => {
     expect(() => recordSet(db, { plannedSetId: sq[0].id, exerciseId: 'comp_squat', date: MON, weight: 150, reps: 5, rpe: 8 }, ctx)).toThrow(/중복/);
     const bo = suggestForSet(db, sq[1], MON);
     expect(bo.kind).toBe('backoff');
-    expect(bo.load).toBe(142.5);
+    // 새 정책: 5회 @6.25(RTS)와 Top의 95% 중 낮은 쪽 내림 → 137.5 (예전 @7 규칙은 142.5)
+    expect(bo.load).toBe(137.5);
     // 첫 Backoff가 무겁게 나오면 다음 세트 감량 제안(실제 기록은 그대로 보존)
     db = run(db, recordSet(db, { plannedSetId: sq[1].id, exerciseId: 'comp_squat', date: MON, weight: 142.5, reps: 5, rpe: 8.5 }, ctx));
     const next = suggestForSet(db, sq[2], MON);
@@ -54,9 +55,9 @@ describe('세트 기록·추천 (TC-001~003, TC-013)', () => {
     expect(db.exStates.comp_squat.nextLoad).toBe(152.5);
     // 추천 스냅샷(원시값·반올림값·사용자 수용값) 보존
     const rec = Object.values(db.recs).find((r) => r.kind === 'backoff')!;
-    expect(rec.roundedLoad).toBe(142.5);
+    expect(rec.roundedLoad).toBe(137.5);
     expect(rec.acceptedLoad).toBe(142.5);
-    expect(rec.rawLoad!).toBeGreaterThan(142.5);
+    expect(rec.rawLoad!).toBeGreaterThan(137.5); // 반올림 전 원시값(내림 전)
   });
   it('초기 입력 기록으로 첫 Top Set 시작값 제안, 없어도 세션 시작 가능', () => {
     let db = makeDb();

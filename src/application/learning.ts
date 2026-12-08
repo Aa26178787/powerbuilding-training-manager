@@ -51,6 +51,12 @@ export const buildObservation = (db: Db, instanceId: string, ctx: Ctx): Coeffici
     id: `k:${instanceId}`, exerciseId: ex.id, kind: 'observation', at: prev?.at ?? obs!.performedAt ?? ctx.now, sessionDate: obs!.sessionDate, instanceId,
     refE1rm, obsLoad: load, obsReps: obs!.reps, obsRpe: obs!.rpe, rpeCap: inst.groups[inst.groups.length - 1]?.rpeCap ?? 8,
     autoValid: !reason, excludedReason: reason, override: prev?.override ?? null,
+    // 관측 당시 목표 RPE와 정책: 계수는 실제 중량·반복·RPE로만 계산하고, 목표·정책은 조건 구분용으로 함께 남긴다
+    ...(inst.model === 'top_backoff' ? (() => {
+      const pol = (obs!.recommendationId ? db.recs[obs!.recommendationId]?.inputs as { policy?: { targetRpe: number; version: string } } | undefined : undefined)?.policy;
+      const ps = obs!.plannedSetId ? db.plannedSets[obs!.plannedSetId] : undefined;
+      return { targetRpe: pol?.targetRpe ?? ps?.targetRpe, policyVersion: pol?.version ?? null };
+    })() : {}),
   };
 };
 
