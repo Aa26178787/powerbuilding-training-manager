@@ -2,6 +2,10 @@
 import { useEffect, useState } from 'react';
 import type { Db, ExerciseState, ISODate, Patch, ToleranceLevel } from '../../domain/types';
 import { BACKOFF_CAP_RANGE } from '../../domain/defaults';
+import type { SetEffortMode } from '../../domain/types';
+import { EFFORT_MODE_KO, effortModeOf, restGuide } from '../../domain/effort';
+import { BENCH_PRACTICE_ITEM, setBenchPractice, V192_KEY } from '../../application/migrate';
+import { ProgramUpdateCard } from '../ProgramUpdateCard';
 import { bpSettings } from '../../application/backoffPolicy';
 import { BACKOFF_LIFTS, TARGET_LABEL, updateBackoffPolicy } from '../../application/backoffAnalysis';
 import { fmtDateKo, isISODate, weekStart } from '../../engine/dates';
@@ -273,7 +277,7 @@ export const SettingsScreen = () => {
         </Row>
       </div>
 
-      <SectionTitle>운동별 단위</SectionTitle><p className="-mt-1 pb-2 text-xs text-dust">증량은 다음 세션에 올리는 폭, 중량 단위는 실제로 맞출 수 있는 가장 작은 차이입니다.</p>
+      <SectionTitle>운동별 단위·기록 방식</SectionTitle><p className="-mt-1 pb-2 text-xs text-dust">증량은 다음 세션에 올리는 폭, 중량 단위는 실제로 맞출 수 있는 가장 작은 차이입니다. 기록 방식을 바꿔도 지난 기록과 진행 상태는 그대로이며 다음 판정부터 적용됩니다. 세트·반복·목표 RPE·상한은 프로그램 화면에서 바꿉니다.</p>
       <div className="divide-y divide-rail rounded-xl bg-steel px-3">
         {Object.values(db.exercises).filter((e) => e.role !== 'arm').map((e) => (
           <div key={e.id} className="py-2 text-sm">
@@ -301,6 +305,16 @@ export const SettingsScreen = () => {
                 {MODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              <select className="field" value={e.effortMode ?? ''} aria-label={`${e.name} 기록 방식`} onChange={(ev) => void run(() => ({ put: { exercises: [{ ...e, effortMode: ev.target.value === '' ? undefined : ev.target.value as SetEffortMode }] } }))}>
+                <option value="">기본({EFFORT_MODE_KO[effortModeOf({ ...e, effortMode: undefined })]})</option>
+                {(Object.keys(EFFORT_MODE_KO) as SetEffortMode[]).map((m) => <option key={m} value={m}>{EFFORT_MODE_KO[m]}</option>)}
+              </select>
+              <select className="field num" value={e.restSec ?? ''} aria-label={`${e.name} 기본 휴식`} onChange={(ev) => void run(() => ({ put: { exercises: [{ ...e, restSec: ev.target.value === '' ? undefined : Number(ev.target.value) }] } }))}>
+                <option value="">휴식 기본 {mmss(restGuide(e).sec)}</option>
+                {[60, 90, 120, 150, 180, 210, 240, 300].map((n) => <option key={n} value={n}>휴식 {mmss(n)}</option>)}
+              </select>
+            </div>
           </div>
         ))}
       </div>
@@ -323,6 +337,8 @@ export const SettingsScreen = () => {
         </Row>
         <p className="pb-2 text-xs text-dust">개인 보정계수와 학습 설정은 더보기의 모델 실험실에서 봅니다.</p>
       </div>
+
+      <ProgramOptions db={db} />
 
       <BackoffPolicyEditor db={db} />
 
@@ -385,6 +401,28 @@ const BackoffPolicyEditor = ({ db }: { db: Db }) => {
           </Row>
         ))}
       </div>
+    </>
+  );
+};
+
+const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+
+/** 프로그램 업데이트(넘긴 경우 여기서 적용)와 선택 항목 */
+const ProgramOptions = ({ db }: { db: Db }) => {
+  const latest = Object.values(db.versions).sort((a, b) => b.version - a.version)[0];
+  const practice = !!latest?.days.some((d) => d.items.some((x) => x.id === BENCH_PRACTICE_ITEM.id));
+  const upd = db.settings.programUpdates?.[V192_KEY];
+  return (
+    <>
+      <SectionTitle>프로그램</SectionTitle>
+      <div className="rounded-xl bg-steel px-3 py-1">
+        <Row label="현재 버전">{latest ? `${latest.name} v${latest.version}` : '없음'}</Row>
+        {upd?.status === 'applied' && <p className="pb-2 text-xs text-dust">V1.9.2 적용됨({upd.at.slice(0, 10)}).</p>}
+        <Row label={<span><span className="block">월요일 Comp Bench 기술 연습</span><span className="block text-[11px] text-dust">2×2~3 @5~6, Larsen 앞. 진행 판정 없음, 기본 세트 수에 미포함</span></span>}>
+          <select className="field w-24" value={practice ? 'on' : 'off'} aria-label="Comp Bench 기술 연습" onChange={(e) => void run((d, ctx) => setBenchPractice(d, e.target.value === 'on', ctx)).then((r) => { if (r.ok) toast(e.target.value === 'on' ? '오늘 이후 월요일에 기술 연습을 넣었습니다' : '기술 연습을 뺐습니다'); })}><option value="off">끄기</option><option value="on">켜기</option></select>
+        </Row>
+      </div>
+      {upd?.status === 'dismissed' && <div className="mt-2"><ProgramUpdateCard db={db} force /></div>}
     </>
   );
 };

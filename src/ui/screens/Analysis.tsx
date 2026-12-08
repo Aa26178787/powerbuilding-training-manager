@@ -14,6 +14,9 @@ import { Btn, Chip, cx, Empty, Row, SectionTitle, Sheet, U } from '../components
 import { LineChart, StackedBars } from '../charts';
 import { BACKOFF_LIFTS, backoffSummary, profileEvidence } from '../../application/backoffAnalysis';
 import type { ModelMetrics } from '../../engine/backoffPolicy';
+import { accessorySummary } from '../../application/accessoryAnalysis';
+import { QUALITY_KO } from '../../domain/effort';
+import type { SetQuality } from '../../domain/types';
 
 const MUSCLE_KO = Object.fromEntries(MUSCLES);
 const md = (d: ISODate) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
@@ -152,6 +155,7 @@ export const AnalysisScreen = () => {
       </div>
 
       <BackoffAnalysis />
+      <AccessoryAnalysis />
 
       <SectionTitle>주간 달성률 추이</SectionTitle>
       <div className="rounded-xl bg-steel p-3">
@@ -233,11 +237,11 @@ const BackoffAnalysis = () => {
                   <td className="py-1">{r.setNo}</td>
                   <td className="py-1">{r.weight === null ? '—' : `${localizeKg(`${r.weight}kg`, unitOfEx(db.exercises[lift], db.settings))}×${r.reps ?? '-'}`}{r.weightChanged ? ' (변경)' : ''}</td>
                   <td className="py-1 text-right">{r.rpe ?? '—'}</td>
-                  <td className="py-1 text-right">{r.restSec === null ? '—' : `${Math.floor(r.restSec / 60)}:${String(r.restSec % 60).padStart(2, '0')}`}</td>
+                  <td className="py-1 text-right">{r.restSeconds != null ? `${Math.floor(r.restSeconds / 60)}:${String(r.restSeconds % 60).padStart(2, '0')}` : r.restSec === null ? '—' : `≈${Math.floor(r.restSec / 60)}:${String(r.restSec % 60).padStart(2, '0')}`}</td>
                   <td className="py-1 text-right">{r.flags.length ? '태그' : r.endReason}</td>
                 </tr>))}</tbody>
             </table>
-            <p className="mt-1 text-xs text-dust">간격은 직전 세트 기록부터 이 세트 기록까지라 세트 수행 시간이 들어 있습니다.</p>
+            <p className="mt-1 text-xs text-dust">휴식은 타이머의 '세트 시작'으로 기록한 값입니다. ≈ 표시는 기록 간격(세트 수행 시간 포함, 근사값)입니다.{latest.fatigue.messages.length ? ` ${latest.fatigue.messages.join(' ')}` : ''}</p>
           </>)}
         </>)}
       </div>
@@ -252,6 +256,53 @@ const BackoffAnalysis = () => {
         ))}
       </ul>
       <p className="mt-1 text-xs text-dust">자기평가는 설정에서 바꿉니다. 둘 다 중량 계산에는 쓰지 않습니다.</p>
+    </>
+  );
+};
+
+/** 보조·Variation 운동: 중량과 정상 수행 반복 추세, 품질 지표(RPE Drift를 강제로 쓰지 않음) */
+const AccessoryAnalysis = () => {
+  const { db } = useApp();
+  const ids = db ? [...new Set(Object.values(db.performed).filter((p) => !p.deleted && p.plannedSetId !== null).map((p) => p.exerciseId))]
+    .filter((id) => ['accessory', 'variation'].includes(db.exercises[id]?.role ?? '')) : [];
+  const [exId, setExId] = useState<string>('');
+  if (!db) return null;
+  const id = ids.includes(exId) ? exId : ids[0];
+  const s = id ? accessorySummary(db, id) : null;
+  const eu = id ? unitOfEx(db.exercises[id], db.settings) : 'kg';
+  const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%`);
+  const sign = (v: number | null, unit: string) => (v === null ? '—' : `${v > 0 ? '+' : ''}${Math.round(v * 100) / 100}${unit}`);
+  return (
+    <>
+      <SectionTitle>보조 운동 진행</SectionTitle>
+      {!s ? <p className="rounded-xl bg-steel p-3 text-sm text-dust">보조·Variation 운동 기록이 쌓이면 중량과 정상 수행 반복 추세를 보여 줍니다.</p> : (
+        <>
+          <select className="field" value={id} onChange={(e) => setExId(e.target.value)} aria-label="보조 운동 선택">
+            {ids.map((x) => <option key={x} value={x}>{db.exercises[x]?.name ?? x}</option>)}
+          </select>
+          <div className="mt-2 rounded-xl bg-steel p-3">
+            <div className="text-sm font-bold">세션 최고 중량</div>
+            <LineChart title="보조 운동 세션 최고 중량" unit={U(eu)} labels={s.sessions.map((x) => md(x.date))} series={[{ name: '최고 중량', color: 'c1', values: s.sessions.map((x) => (x.topWeight === null ? null : dispNum(x.topWeight, eu))) }]} />
+            <div className="mt-3 text-sm font-bold">정상 수행 반복(Clean·Limit 합)</div>
+            <LineChart title="정상 수행 반복 합" unit="회" labels={s.sessions.map((x) => md(x.date))} series={[{ name: '정상 반복', color: 'c2', values: s.sessions.map((x) => x.normalReps) }]} />
+            <table className="num mt-2 w-full text-[12.5px]"><tbody>
+              <tr className="border-t border-rail"><td className="py-1.5 text-dust">정상 수행 세트 비율(평가한 세트 중)</td><td className="py-1.5 text-right">{pct(s.normalRate)}</td></tr>
+              <tr className="border-t border-rail"><td className="py-1.5 text-dust">Breakdown 세트</td><td className="py-1.5 text-right">{s.breakdownCount}</td></tr>
+              <tr className="border-t border-rail"><td className="py-1.5 text-dust">최근 세션 반복 상단 달성률</td><td className="py-1.5 text-right">{pct(s.sessions[s.sessions.length - 1].topHitRate)}</td></tr>
+              <tr className="border-t border-rail"><td className="py-1.5 text-dust">같은 중량 반복 유지(마지막÷첫 세트)</td><td className="py-1.5 text-right">{pct(s.sessions[s.sessions.length - 1].repRetention)}</td></tr>
+              <tr className="border-t border-rail"><td className="py-1.5 text-dust">최근 21일 변화({s.recent?.sessions ?? 0}세션)</td><td className="py-1.5 text-right">{sign(s.recent?.weightChange ?? null, U(eu))}, 정상 반복 {sign(s.recent?.normalRepsChange ?? null, '회')}</td></tr>
+            </tbody></table>
+            <div className="mt-3 text-sm font-bold">최근 세션 ({fmtDateKo(s.sessions[s.sessions.length - 1].date)})</div>
+            <table className="num mt-1 w-full text-[12.5px]">
+              <thead><tr className="text-left text-dust"><th className="py-1 font-normal">세트</th><th className="py-1 font-normal">중량×반복</th><th className="py-1 text-right font-normal">품질</th><th className="py-1 text-right font-normal">RPE</th><th className="py-1 text-right font-normal">휴식</th></tr></thead>
+              <tbody>{s.sessions[s.sessions.length - 1].sets.map((x, i) => (
+                <tr key={i} className="border-t border-rail"><td className="py-1">{i + 1}</td><td className="py-1">{x.weight === null ? '—' : localizeKg(`${x.weight}kg`, eu)}×{x.reps ?? '-'}</td><td className="py-1 text-right">{QUALITY_KO[x.quality as SetQuality]}</td><td className="py-1 text-right">{x.rpe ?? '—'}</td><td className="py-1 text-right">{x.restSeconds == null ? '—' : `${Math.floor(x.restSeconds / 60)}:${String(x.restSeconds % 60).padStart(2, '0')}`}</td></tr>
+              ))}</tbody>
+            </table>
+            <p className="mt-1 text-xs text-dust">미평가 세트는 정상 수행으로 세지 않습니다. 휴식은 타이머의 '세트 시작'으로 기록한 값만 보여 줍니다.</p>
+          </div>
+        </>
+      )}
     </>
   );
 };

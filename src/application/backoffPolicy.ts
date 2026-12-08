@@ -1,6 +1,6 @@
 // Comp SBD Backoff 정책 적용 여부·세션별 Backoff 기록 정리(읽기 전용)
 import type { BackoffPolicySettings, Db, ISODate, PerformedSet, PlannedSet } from '../domain/types';
-import { BACKOFF_TARGET_RANGE, DEFAULT_BACKOFF_POLICY } from '../domain/defaults';
+import { BACKOFF_LATER_RANGE, BACKOFF_TARGET_RANGE, DEFAULT_BACKOFF_POLICY } from '../domain/defaults';
 import { BACKOFF_POLICY_VERSION, evaluateBackoffFatigue, FatigueResult } from '../engine/backoffPolicy';
 
 export const bpSettings = (db: Db): BackoffPolicySettings => {
@@ -38,11 +38,64 @@ export const policyFor = (db: Db, instanceId: string): ActivePolicy | null => {
   return { version: BACKOFF_POLICY_VERSION, targetRpe: bp.targetRpe, min: BACKOFF_TARGET_RANGE[0], max: BACKOFF_TARGET_RANGE[1], capRatio: cap, joeyRatio: bp.joeyRatio[inst.exerciseId] ?? null, fatigue: bp.fatigue, locked: false };
 };
 
-/** 화면용: 정책이 적용되는 Backoff 세트는 목표 RPE를 6~6.5로 보여 준다(저장된 계획은 바꾸지 않음) */
+/**
+ * 화면용: 정책이 적용되는 첫 Backoff는 @6~6.5, 그 뒤 세트는 자연 상승을 허용해 @6.5~8(Conventional @6.5~7.5)로 보여 준다.
+ * 상한(rpeCap 8)은 목표가 아니라 허용 한계. 저장된 계획은 바꾸지 않는다.
+ */
 export const withPolicyTarget = (db: Db, s: PlannedSet): PlannedSet => {
   if (s.type !== 'backoff') return s;
   const p = policyFor(db, s.instanceId);
-  return p ? { ...s, targetRpe: p.min, targetRpeMax: p.max } : s;
+  if (!p) return s;
+  const first = Object.values(db.plannedSets).filter((x) => x.instanceId === s.instanceId && x.type === 'backoff' && x.status !== 'removed').sort((a, b) => a.index - b.index)[0];
+  if (!first || first.id === s.id) return { ...s, targetRpe: p.min, targetRpeMax: p.max };
+  const later = BACKOFF_LATER_RANGE[s.exerciseId] ?? [p.max, s.rpeCap];
+  return { ...s, targetRpe: later[0], targetRpeMax: later[1] };
+};
+
+const EQUIP = ['equipment_failure', 'grip_slip', 'j_cup_collision'];
+const TECH = ['technique_breakdown', 'range_of_motion_changed'];
+
+/**
+ * 한 세션의 Backoff 과부하(Top 판정과 별개). 정상 기술로 반복 미달, RPE가 상한 초과, 피로로 남은 세트 조기 종료 중 하나.
+ * 장비 문제·기술 태그 세트는 과부하로 세지 않고, 통증·일정 변경·디로드 세션은 판정에서 뺀다(excluded).
+ */
+export const sessionOverload = (db: Db, instanceId: string): { overload: boolean; reasons: string[]; excluded?: string } => {
+  const inst = db.instances[instanceId];
+  if (!inst) return { overload: false, reasons: [], excluded: '처방 없음' };
+  if (inst.deload) return { overload: false, reasons: [], excluded: '디로드 세션' };
+  const planned = Object.values(db.plannedSets).filter((s) => s.instanceId === instanceId && s.type === 'backoff');
+  if (planned.some((s) => s.plannedDate !== s.originalDate)) return { overload: false, reasons: [], excluded: '일정 변경(이동·병합)된 세션' };
+  const bos = live(db, (p) => p.instanceId === instanceId && p.type === 'backoff' && p.plannedSetId !== null);
+  if (bos.some((p) => p.flags.includes('pain'))) return { overload: false, reasons: [], excluded: '통증 표시(근력 실패와 따로 관리)' };
+  const cap = planned[0]?.rpeCap ?? 8;
+  const target = planned[0]?.reps;
+  const reasons: string[] = [];
+  const counted = bos.filter((p) => !p.flags.some((f) => EQUIP.includes(f)));
+  if (target !== undefined && counted.some((p) => p.reps !== undefined && p.reps < target && !p.flags.some((f) => TECH.includes(f)))) reasons.push(`Backoff 목표 ${target}회 미달`);
+  const over = counted.filter((p) => p.rpe !== undefined && p.rpe > cap);
+  if (over.length) reasons.push(`Backoff RPE ${Math.max(...over.map((p) => p.rpe as number))} > ${cap}`);
+  if (planned.some((s) => s.status === 'skipped_by_autoregulation')) reasons.push('피로로 남은 Backoff 조기 종료');
+  return { overload: reasons.length > 0, reasons };
+};
+
+/** 과부하 판정과 같은 운동 최근 연속 횟수(판정에서 뺀 세션은 건너뜀). holdLoad = 유지 선택 시 Top 중량 */
+export const overloadDecision = (db: Db, instanceId: string, holdLoad: number | null): { overload: boolean; reasons: string[]; streak: number; holdLoad: number | null; excluded?: string } => {
+  const cur = sessionOverload(db, instanceId);
+  const inst = db.instances[instanceId];
+  if (!cur.overload) return { ...cur, streak: 0, holdLoad: null };
+  const date = inst.originalDate;
+  const prev = Object.values(db.instances)
+    .filter((i) => i.id !== instanceId && i.exerciseId === inst.exerciseId && i.model === 'top_backoff' && i.originalDate < date)
+    .filter((i) => live(db, (p) => p.instanceId === i.id && p.type === 'backoff').length > 0)
+    .sort((a, b) => b.originalDate.localeCompare(a.originalDate));
+  let streak = 1;
+  for (const i of prev) {
+    const o = sessionOverload(db, i.id);
+    if (o.excluded) continue;
+    if (!o.overload) break;
+    streak += 1;
+  }
+  return { ...cur, streak, holdLoad: streak >= 2 ? holdLoad : null };
 };
 
 export interface BoRow {
@@ -52,6 +105,9 @@ export interface BoRow {
   rpe?: number;
   /** 직전 세트(Top 포함) 기록 후 지난 시간(초). 세트 수행 시간이 포함된 근사값 */
   restSec: number | null;
+  /** 타이머로 기록한 실제 휴식(초). 없으면 null */
+  restSeconds: number | null;
+  quality?: string;
   weightChanged: boolean;
   flags: string[];
   endReason: string;
@@ -86,19 +142,19 @@ export const backoffSessions = (db: Db, exerciseId: string): BoSession[] => {
       const ps = p.plannedSetId ? db.plannedSets[p.plannedSetId] : undefined;
       const short = targetReps !== null && p.reps !== undefined && p.reps < targetReps;
       return {
-        setNo: i + 1, weight: p.weight, reps: p.reps, rpe: p.rpe,
+        setNo: i + 1, weight: p.weight, reps: p.reps, rpe: p.rpe, restSeconds: p.restSeconds ?? null, quality: p.quality,
         restSec: prev ? Math.round((Date.parse(p.performedAt) - Date.parse(prev.performedAt)) / 1000) : null,
         weightChanged: i > 0 && p.weight !== bos[i - 1].weight, flags: p.flags,
         endReason: p.flags.length ? '이상 태그' : short ? '반복 미달' : ps?.status === 'done' ? '완료' : '기록',
       };
     });
     const stopped = plannedBo.filter((s) => s.status === 'skipped_by_autoregulation' || s.status === 'skipped');
-    for (const s of stopped) rows.push({ setNo: rows.length + 1, weight: null, restSec: null, weightChanged: false, flags: [], endReason: s.status === 'skipped_by_autoregulation' ? '조기 종료' : '건너뜀' });
+    for (const s of stopped) rows.push({ setNo: rows.length + 1, weight: null, restSec: null, restSeconds: null, weightChanged: false, flags: [], endReason: s.status === 'skipped_by_autoregulation' ? '조기 종료' : '건너뜀' });
     const first = bos[0];
     const policy = (first.recommendationId ? db.recs[first.recommendationId]?.inputs as { policy?: PolicySnapshot } | undefined : undefined)?.policy ?? null;
     out.push({
       instanceId: inst.id, date: first.sessionDate, top, rows, planned: plannedBo.length,
-      fatigue: evaluateBackoffFatigue(bos, bp.fatigue),
+      fatigue: evaluateBackoffFatigue(bos.map((p) => ({ weight: p.weight, reps: p.reps, rpe: p.rpe, flags: p.flags, restSeconds: p.restSeconds ?? null })), bp.fatigue),
       ratio: top?.weight && first.weight !== null ? first.weight / top.weight : null,
       policy, targetReps,
     });

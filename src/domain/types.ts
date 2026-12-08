@@ -69,7 +69,16 @@ export interface Exercise {
   /** 사용자가 만든 운동 */
   custom?: boolean;
   archived?: boolean;
+  /** 강도 기록·진행 방식(비우면 역할로 정함: Comp·Strength·Variation은 RPE, 보조는 품질, 코어는 기술 품질) */
+  effortMode?: SetEffortMode;
+  /** 기본 휴식시간(초). 비우면 운동 유형별 기본값 */
+  restSec?: number;
 }
+
+/** 세트 수행 품질. unrated는 평가하지 않은 기록(정상 완료로 보지 않음) */
+export type SetQuality = 'clean' | 'limit' | 'breakdown' | 'unrated';
+/** rpe: RPE 필수(진행 판정에 사용) / accessory_quality: 반복·품질 중심, RPE 선택 / technique_quality: 자세 유지 중심 */
+export type SetEffortMode = 'rpe' | 'accessory_quality' | 'technique_quality';
 
 /** 프로그램 템플릿의 세트 묶음. 표기: count 세트 × reps(또는 repMin~repMax)회 */
 export interface SetGroupSpec {
@@ -97,6 +106,8 @@ export interface PrescriptionTemplate {
   /** Double Progression 증량 판정 기준 */
   dpCriterion?: 'all_sets' | 'last_set';
   note?: string;
+  /** 기술 연습(진행 판정·계수 학습·다음 중량에 반영하지 않음) */
+  practice?: boolean;
 }
 
 export interface ProgramDayTemplate {
@@ -166,6 +177,8 @@ export interface PrescriptionInstance {
   groups: SetGroupSpec[];
   required: boolean;
   dpCriterion?: 'all_sets' | 'last_set';
+  /** 기술 연습 처방 */
+  practice?: boolean;
   originalDate: ISODate;
   arm?: ArmInstanceInfo;
   rev: number;
@@ -228,6 +241,14 @@ export interface PerformedSet {
   recommendationId?: string;
   /** 밴드·어시스트 머신 보조. 외부 추가 중량과 같은 값으로 취급하지 않는다(e1RM·진행 판정 제외) */
   assist?: 'band' | 'machine';
+  /** 수행 품질(없으면 unrated: 예전 기록·미평가) */
+  quality?: SetQuality;
+  /** 기록 당시 운동의 강도 기록 방식 */
+  effortMode?: SetEffortMode;
+  /** 남은 반복(선택) */
+  rir?: number;
+  /** 실제 휴식시간(초): 직전 세트 기록부터 '세트 시작'을 누른 때까지. 모르면 비움(추정하지 않음) */
+  restSeconds?: number | null;
   deleted?: boolean;
   rev: number;
 }
@@ -289,6 +310,10 @@ export interface ProgressionDecision {
   instanceId: string;
   /** 이 판정 직전의 연속 미달 횟수(재판정 시 이중 가산 방지) */
   prevFailStreak?: number;
+  /** Comp SBD: Backoff 과부하(Top 판정과 별개). streak 2 이상이면 증량/유지 선택지 */
+  backoffOverload?: { overload: boolean; reasons: string[]; streak: number; holdLoad: number | null; excluded?: string; chosen?: 'increase' | 'hold' };
+  /** 품질·RPE 참고 메모(보조 운동 판정) */
+  notes?: string[];
 }
 
 export interface FirstSessionSummary {
@@ -512,6 +537,8 @@ export interface Settings {
   backoffPolicy?: BackoffPolicySettings;
   /** 훈련 적응도 자기평가(계산계수에 곱하지 않음, 기록과 비교용) */
   trainingProfile?: TrainingProfile;
+  /** 프로그램 업데이트 승인 기록(V1.9.2 등) */
+  programUpdates?: Record<string, { status: 'applied' | 'dismissed'; at: ISODateTime; versionId?: string; changes?: string[] }>;
 }
 
 export type ToleranceLevel = 'low' | 'medium' | 'high' | 'unknown';

@@ -4,7 +4,7 @@ import { conservativeE1RM, impliedE1RM, loadForTarget, rtsEffectiveReps, rtsPerc
 import { roundLoad } from './rounding';
 
 export const BACKOFF_POLICY_VERSION = 'bo-cap-1.0.0';
-export const FATIGUE_VERSION = 'bo-drift-1.0.0';
+export const FATIGUE_VERSION = 'bo-drift-1.1.0';
 export const COMPARE_VERSION = 'bo-compare-1.0.0';
 
 const EPS = 1e-9;
@@ -89,7 +89,7 @@ export const predictRPEJoey = (topWeight: number, ratio: number, targetReps: num
   return predictRPEAtLoad(e, 1, load, reps);
 };
 
-export interface BoSet { weight: number | null; reps?: number; rpe?: number; flags?: string[] }
+export interface BoSet { weight: number | null; reps?: number; rpe?: number; flags?: string[]; restSeconds?: number | null }
 export interface DriftResult {
   version: string;
   /** 같은 중량·반복으로 2세트 이상일 때만 true */
@@ -102,17 +102,29 @@ export interface DriftResult {
   e1rmChangePct: number | null;
   reason?: string;
   sets: number;
+  /** 기록된 휴식시간(초, 없는 세트는 null) */
+  rests: (number | null)[];
+  /** 휴식시간이 일정하지 않아(최대/최소 1.5배 초과 또는 60초 넘게 차이) 같은 조건 비교가 아님 */
+  restUneven: boolean;
+  /** 앞 세트보다 휴식이 크게(30% 넘게) 짧아진 세트가 있음 */
+  restShortened: boolean;
 }
 
 /** RPE Drift = 마지막 Backoff RPE − 첫 Backoff RPE (같은 중량·반복일 때만 피로 지표로 본다) */
 export const calculateBackoffRPEDrift = (sets: BoSet[]): DriftResult => {
   const s = sets.filter((x) => x.weight !== null && x.reps !== undefined && x.rpe !== undefined);
-  const base = { version: FATIGUE_VERSION, sets: s.length };
+  const rests = s.map((x) => (x.restSeconds == null ? null : x.restSeconds));
+  const known = rests.filter((x): x is number => x !== null && x > 0);
+  const restUneven = known.length >= 2 && (Math.max(...known) / Math.min(...known) > 1.5 || Math.max(...known) - Math.min(...known) > 60);
+  const restShortened = rests.some((r, i) => i > 0 && r !== null && rests.slice(0, i).some((p) => p !== null && r < p * 0.7));
+  const base = { version: FATIGUE_VERSION, sets: s.length, rests, restUneven, restShortened };
   if (s.length < 2) return { ...base, comparable: false, drift: null, perSet: null, e1rmChangePct: null, reason: 'RPE가 있는 세트가 2개 미만' };
   const first = s[0]; const last = s[s.length - 1];
   const same = s.every((x) => Math.abs((x.weight as number) - (first.weight as number)) < 1e-6 && x.reps === first.reps);
   if (same) {
     const d = (last.rpe as number) - (first.rpe as number);
+    // 휴식이 들쭉날쭉하면 Drift 값은 보여 주되 같은 조건의 피로 비교로 보지 않는다
+    if (restUneven) return { ...base, comparable: false, drift: d, perSet: d / (s.length - 1), e1rmChangePct: null, reason: '휴식시간이 일정하지 않아 같은 조건 비교가 아님' };
     return { ...base, comparable: true, drift: d, perSet: d / (s.length - 1), e1rmChangePct: null };
   }
   let pct: number | null = null;
@@ -147,6 +159,8 @@ export const evaluateBackoffFatigue = (sets: BoSet[], t: FatigueThresholds): Fat
   const messages: string[] = [];
   if (overCap) messages.push(`마지막 Backoff가 @${lastRpe}로 @${t.lastRpeMax}를 넘었습니다. 다음 세트 감량이나 종료를 검토하세요`);
   if (highDrift) messages.push(`같은 중량에서 RPE가 +${drift.drift}만큼 올랐습니다. 피로 누적 가능성이 높습니다`);
+  if (drift.restShortened) messages.push('세트 간 휴식이 앞 세트보다 크게 짧아졌습니다. RPE 상승에 휴식 부족이 섞였을 수 있습니다');
+  else if (drift.restUneven) messages.push('휴식시간이 세트마다 달라 RPE 상승을 피로로만 보기 어렵습니다');
   return { version: FATIGUE_VERSION, drift, lastRpe, overCap, highDrift, level: overCap ? 'high' : highDrift ? 'watch' : 'normal', messages };
 };
 

@@ -27,7 +27,7 @@ const ctxAt = (date: string) => ({ ...makeCtx(date), newId: () => `v${(N += 1)}`
 const doSets = (db: Db, inst: string, date: string, weight: number | null, reps: number, rpe: number, n?: number) => {
   const ctx = ctxAt(date);
   const sets = setsOf(db, inst).filter((s) => s.status === 'planned').slice(0, n);
-  for (const s of sets) db = run(db, recordSet(db, { plannedSetId: s.id, exerciseId: s.exerciseId, date, weight, reps, rpe }, ctx));
+  for (const s of sets) db = run(db, recordSet(db, { plannedSetId: s.id, exerciseId: s.exerciseId, date, weight, reps, rpe, quality: 'clean' }, ctx)); // 완료 버튼 = 정상 완료(Clean) 확정
   return db;
 };
 const end = (db: Db, date: string) => run(db, endSession(db, activeSession(db)!.id, ctxAt(date)).patch);

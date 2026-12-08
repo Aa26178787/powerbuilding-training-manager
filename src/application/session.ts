@@ -1,11 +1,13 @@
 // 세션·세트 기록 유스케이스. 실제 수행 기록은 원본 그대로 보존하고 수정·삭제는 이력을 남긴다.
-import type { AuditEvent, Db, ExerciseState, FirstSessionSummary, ProgressionDecisionFastTrack, ISODate, IssueFlag, Patch, PerformedSet, PerformedType, PlannedSet, Recommendation, Session, Side, WorkoutClose } from '../domain/types';
+import type { AuditEvent, SetQuality, Db, ExerciseState, FirstSessionSummary, ProgressionDecisionFastTrack, ISODate, IssueFlag, Patch, PerformedSet, PerformedType, PlannedSet, Recommendation, Session, Side, WorkoutClose } from '../domain/types';
 import { decideProgression, PROGRESSION_VERSION } from '../engine/progression';
 import { fastTrackLoad, INITIAL_LOAD_VERSION } from '../engine/initialLoad';
 import { Ctx, applyPatch, fail, mergePatches } from './ctx';
 import { bodyweightFor, incrementOf, livePerformed, modeOf, stepOf, suggestForSet } from './recommend';
 import { learnFromInstance } from './learning';
 import { COMPARE_VERSION, predictRPEAtLoad, predictRPEJoey } from '../engine/backoffPolicy';
+import { effortModeOf } from '../domain/effort';
+import { overloadDecision, policyFor } from './backoffPolicy';
 
 export const activeSession = (db: Db): Session | null =>
   Object.values(db.sessions).filter((s) => s.status === 'in_progress').sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0] ?? null;
@@ -45,10 +47,17 @@ export interface RecordInput {
   calibration?: { load: number | null; raw: number | null; method: string; confidence: 'record' | 'estimate' | 'none'; inputs: Record<string, unknown> };
   /** 추천과 다른 중량을 쓴 사유(선택) */
   editReason?: string;
+  /** 수행 품질(사용자가 고른 값). 없으면 저장하지 않는다(= 미평가) */
+  quality?: SetQuality;
+  rir?: number;
+  /** 실제 휴식(초). 타이머에서 '세트 시작'을 눌렀을 때만 */
+  restSeconds?: number | null;
 }
 
 const validateRecord = (db: Db, i: RecordInput) => {
   if (i.weight !== null && (!Number.isFinite(i.weight) || i.weight < 0 || i.weight > 1000)) fail('중량 값을 확인하세요(0~1000kg)');
+  if (i.rir !== undefined && !(i.rir >= 0 && i.rir <= 10)) fail('RIR은 0~10 범위여야 합니다');
+  if (i.restSeconds != null && !(i.restSeconds >= 0 && i.restSeconds <= 3600)) fail('휴식시간 값을 확인하세요');
   if (i.reps !== undefined && (!Number.isInteger(i.reps) || i.reps < 0 || i.reps > 200)) fail('반복수 값을 확인하세요');
   if (i.seconds !== undefined && (!Number.isFinite(i.seconds) || i.seconds <= 0 || i.seconds > 3600)) fail('유지 시간 값을 확인하세요');
   if (i.rpe !== undefined && (i.rpe < 5 || i.rpe > 10 || Math.round(i.rpe * 2) !== i.rpe * 2)) fail('RPE는 5~10, 0.5 단위로 입력하세요');
@@ -122,7 +131,8 @@ export const recordSet = (db: Db, i: RecordInput, ctx: Ctx): Patch => {
   const perf: PerformedSet = {
     id: `p-${ctx.newId()}`, plannedSetId: planned?.id ?? null, instanceId: planned?.instanceId ?? i.instanceId ?? null, sessionId: session.id,
     exerciseId: i.exerciseId, type: i.type ?? planned?.type ?? 'extra', weight: i.weight, bodyweight: bw, reps: i.reps, seconds: i.seconds, rpe: i.rpe,
-    side, flags: i.flags ?? [], note: i.note?.slice(0, 500), performedAt: ctx.now, sessionDate: session.date, recommendationId: rec?.id, ...(i.assist ? { assist: i.assist } : {}), rev: 1,
+    side, flags: i.flags ?? [], note: i.note?.slice(0, 500), performedAt: ctx.now, sessionDate: session.date, recommendationId: rec?.id, ...(i.assist ? { assist: i.assist } : {}),
+    effortMode: effortModeOf(ex), ...(i.quality ? { quality: i.quality } : {}), ...(i.rir !== undefined ? { rir: i.rir } : {}), ...(i.restSeconds != null ? { restSeconds: Math.round(i.restSeconds) } : {}), rev: 1,
   };
   patches.push({ put: { performed: [perf], ...(nextPlanned ? { plannedSets: [nextPlanned] } : {}), ...(rec ? { recs: [rec] } : {}) } });
   let patch = mergePatches(...patches);
@@ -191,7 +201,7 @@ const audit = (ctx: Ctx, entity: string, entityId: string, op: AuditEvent['op'],
   ({ id: `a-${ctx.newId()}`, at: ctx.now, entity, entityId, op, prev, next });
 
 /** 기록 수정. 이전 값은 감사 이력에 남고, 당시 추천 스냅샷은 지우지 않는다 */
-export const editPerformedSet = (db: Db, id: string, changes: Partial<Pick<PerformedSet, 'weight' | 'reps' | 'seconds' | 'rpe' | 'flags' | 'note' | 'side'>>, ctx: Ctx): Patch => {
+export const editPerformedSet = (db: Db, id: string, changes: Partial<Pick<PerformedSet, 'weight' | 'reps' | 'seconds' | 'rpe' | 'flags' | 'note' | 'side' | 'quality' | 'rir'>>, ctx: Ctx): Patch => {
   const p = db.performed[id] ?? fail('기록을 찾을 수 없습니다');
   if (p.deleted) fail('삭제된 기록입니다');
   const next: PerformedSet = { ...p, ...changes, rev: p.rev + 1 };
@@ -236,6 +246,8 @@ export const evaluateProgression = (db: Db, instanceId: string, ctx: Ctx): Patch
   if (!ex || inst.model === 'arm_manual') return {};
   // 디로드 주 처방은 진행 판정·계수 학습에 쓰지 않는다(디로드가 끝나면 디로드 전 다음 중량으로 돌아간다)
   if (inst.deload) return {};
+  // 기술 연습은 본 운동의 다음 중량·계수에 반영하지 않는다
+  if (inst.practice) return {};
   const sets = Object.values(db.plannedSets).filter((s) => s.instanceId === instanceId && s.status !== 'removed' && s.status !== 'excused').sort((a, b) => a.index - b.index);
   const done = livePerformed(db, (p) => p.instanceId === instanceId && p.plannedSetId !== null && p.type !== 'warmup' && !p.assist);
   if (!done.length) return {};
@@ -244,7 +256,7 @@ export const evaluateProgression = (db: Db, instanceId: string, ctx: Ctx): Patch
   // 같은 처방을 다시 판정할 때(기록 수정 등)는 직전 판정 이전의 연속 실패 수에서 다시 계산한다
   const baseStreak = prev?.lastDecision?.instanceId === instanceId ? (prev.lastDecision.prevFailStreak ?? 0) : (prev?.failStreak ?? 0);
   const r = decideProgression({
-    model: inst.model, sets: done.map((p) => ({ weight: p.weight, reps: p.reps, rpe: p.rpe, flags: p.flags, type: p.type })),
+    model: inst.model, sets: done.map((p) => ({ weight: p.weight, reps: p.reps, rpe: p.rpe, flags: p.flags, type: p.type, quality: p.quality })), effortMode: effortModeOf(ex),
     plannedCount: sets.length, targetReps: g.reps, repMin: g.repMin, repMax: g.repMax, rpeCap: g.rpeCap, targetRpeMax: g.targetRpeMax ?? g.targetRpe, increment: incrementOf(db, ex),
     prevFailStreak: baseStreak, dpCriterion: inst.dpCriterion,
     bodyweight: ex.loadMode === 'bodyweight_plus' ? (done[0].bodyweight ?? db.settings.bodyweight ?? undefined) : undefined,
@@ -262,6 +274,11 @@ export const evaluateProgression = (db: Db, instanceId: string, ctx: Ctx): Patch
     fastTrack = { applied: ft.applied, sourceId: ft.sourceId, base: ft.base, rtsLoad: ft.rtsLoad, cap: ft.cap, raw: ft.raw, rounded: ft.rounded, rounding: modeOf(db, ex, 'fast_track'), step: stepOf(db, ex) };
     if (ft.applied) { nextLoad = ft.rounded; reason = `${r.reason.replace(/\. 다음 세션 \+[\d.]+kg 제안$/, '')}. Top Set이 @${top.rpe}로 목표 @${topSpec.targetRpe}보다 가벼워 Fast-track ${ft.rounded}kg 제안(기본 증량 ${ft.base}kg, 상한 ${Math.round((ft.cap ?? 0) * 100) / 100}kg)`; }
   }
+  // Comp SBD: Backoff 과부하는 Top 판정과 따로 본다(Top 증량은 그대로, 2회 연속이면 증량/유지 선택지)
+  const backoffOverload = inst.model === 'top_backoff' && policyFor(db, instanceId) ? overloadDecision(db, instanceId, r.action === 'increase' ? (done.find((p) => p.type === 'top')?.weight ?? null) : null) : undefined;
+  if (backoffOverload?.overload) {
+    reason = `${reason}. ${backoffOverload.streak >= 2 ? `Backoff 과부하 ${backoffOverload.streak}회 연속: 회복·휴식·중량을 점검하고 다음 Top은 증량과 유지 중 고르세요` : 'Backoff 과부하가 있었습니다. 다음에는 Backoff 시작 중량이나 휴식을 조정해 보세요'}`;
+  }
   // 유효 관측이 있으면 개인화 계수 갱신(관측 이전 계수로 예측을 평가한 뒤 학습 — 누수 없음)
   const learned = learnFromInstance(db, instanceId, ctx);
   // 첫 세션 요약: 이 운동의 첫 판정이거나 같은 첫 처방을 다시 판정할 때만 쓴다
@@ -277,7 +294,7 @@ export const evaluateProgression = (db: Db, instanceId: string, ctx: Ctx): Patch
   const state: ExerciseState = {
     exerciseId: ex.id, k: learned.k ?? prev?.k ?? 1, seed: prev?.seed, equipment: prev?.equipment, firstSession,
     nextLoad: nextLoad ?? prev?.nextLoad ?? null, failStreak: r.failStreak,
-    lastDecision: { action: r.action, nextLoad, failStreak: r.failStreak, reason, reduceOptions: r.reduceOptions, decidedAt: ctx.now, instanceId, prevFailStreak: baseStreak, fastTrack },
+    lastDecision: { action: r.action, nextLoad, failStreak: r.failStreak, reason, reduceOptions: r.reduceOptions, decidedAt: ctx.now, instanceId, prevFailStreak: baseStreak, fastTrack, ...(backoffOverload ? { backoffOverload } : {}), ...(r.notes?.length ? { notes: r.notes } : {}) },
     updatedAt: ctx.now,
   };
   return mergePatches(learned.patch, { put: { exStates: [state] } });
@@ -290,6 +307,17 @@ export const setNextLoad = (db: Db, exerciseId: string, load: number | null, not
   const prev = db.exStates[exerciseId];
   const next: ExerciseState = { ...prev, exerciseId, k: prev?.k ?? 1, failStreak: 0, nextLoad: load, updatedAt: ctx.now };
   return { put: { exStates: [next], audit: [audit(ctx, 'exState', exerciseId, 'update', prev ?? null, { ...next, note })] } };
+};
+
+/** Backoff 과부하 2회 연속일 때 다음 Top을 증량할지 유지할지 사용자 선택(자동 감량 없음) */
+export const chooseOverload = (db: Db, exerciseId: string, choice: 'increase' | 'hold', ctx: Ctx): Patch => {
+  const prev = db.exStates[exerciseId] ?? fail('진행 상태가 없습니다');
+  const d = prev.lastDecision;
+  const ov = d?.backoffOverload;
+  if (!d || !ov || ov.holdLoad == null) return fail('선택할 항목이 없습니다');
+  const nextLoad = choice === 'hold' ? ov.holdLoad : d.nextLoad;
+  const next: ExerciseState = { ...prev, nextLoad, lastDecision: { ...d, backoffOverload: { ...ov, chosen: choice } }, updatedAt: ctx.now };
+  return { put: { exStates: [next], audit: [audit(ctx, 'exState', exerciseId, 'update', prev, { ...next, note: choice === 'hold' ? 'Backoff 과부하: Top 유지 선택' : 'Backoff 과부하: Top 증량 선택' })] } };
 };
 
 export const setSeed = (db: Db, exerciseId: string, seed: ExerciseState['seed'] | undefined, ctx: Ctx): Patch => {

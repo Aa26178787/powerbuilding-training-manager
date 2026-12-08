@@ -1,5 +1,6 @@
 // 홈: 주·월 달성률 게이지, 오늘 운동, ARM 현황, 백업 알림
 import { DeloadCard } from '../DeloadCard';
+import { ProgramUpdateCard } from '../ProgramUpdateCard';
 import { unitOfEx } from '../../domain/units';
 import { ChevronLeft, ChevronRight, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -68,6 +69,7 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
         <div className="text-[13px] text-dust">V1.9 비시즌 파워빌딩</div>
         <h1 className="mt-0.5 text-[22px] leading-7 font-bold">{fmtDateKo(today)}</h1>
       </header>
+      <ProgramUpdateCard db={db} />
       <DeloadCard db={db} today={today} />
 
       {dday !== null && (

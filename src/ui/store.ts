@@ -1,5 +1,5 @@
 // UI 상태 저장소: 메모리 Db + IndexedDB 반영 + 다중 탭 단일 쓰기 권한
-import { dpRecheckTargets, migrateNames, migrateV19B, migrateV19C, migrateV19D, MIGRATION_V19E } from '../application/migrate';
+import { applyV192, dpRecheckTargets, isFreshInstall, migrateNames, migrateV19B, migrateV19C, migrateV19D, MIGRATION_V19E, V192_KEY } from '../application/migrate';
 import { evaluateProgression } from '../application/session';
 import { useSyncExternalStore } from 'react';
 import type { IDBPDatabase } from 'idb';
@@ -91,6 +91,8 @@ export const initApp = async () => {
       const mk: Patch = { settings: { migrations: [...(db.settings.migrations ?? []), MIGRATION_V19E] } };
       await commitPatch(idb, mk); db = applyPatch(db, mk);
     }
+    // V1.9.2: 기록이 없는 새 설치는 바로 적용, 기존 사용자는 홈의 승인 카드에서 적용
+    if (!db.settings.programUpdates?.[V192_KEY] && isFreshInstall(db)) { const p = applyV192(db, makeCtx()); await commitPatch(idb, p); db = applyPatch(db, p); }
     // 표시 이름 정리(Competition → Comp). 사용자가 바꾼 이름은 그대로
     const names = migrateNames(db);
     if (names) { await commitPatch(idb, names); db = applyPatch(db, names); }

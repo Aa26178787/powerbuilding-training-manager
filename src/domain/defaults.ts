@@ -247,6 +247,10 @@ export const DEFAULT_BACKOFF_POLICY: BackoffPolicySettings = {
   fatigue: { lastRpeMax: 8, driftWarn: 2, streak: 2 },
 };
 export const BACKOFF_CAP_RANGE: Record<string, [number, number]> = { comp_squat: [0.92, 0.95], comp_bench: [0.92, 0.95], conv_dl: [0.9, 0.93] };
+/** 두 번째 이후 Backoff 표시 범위(자연스러운 상승 허용, 마지막 권장 상단). 상한은 처방의 rpeCap(8) */
+export const BACKOFF_LATER_RANGE: Record<string, [number, number]> = { comp_squat: [6.5, 8], comp_bench: [6.5, 8], conv_dl: [6.5, 7.5] };
+/** 마지막 Backoff 권장 범위(표시용) */
+export const BACKOFF_LAST_GUIDE: Record<string, string> = { comp_squat: '@7~8', comp_bench: '@7~8', conv_dl: '가급적 @7~7.5' };
 /** 화면에 보이는 첫 Backoff 목표 범위 */
 export const BACKOFF_TARGET_RANGE: [number, number] = [6, 6.5];
 

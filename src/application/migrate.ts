@@ -176,3 +176,106 @@ export const dpRecheckTargets = (db: Db): string[] => {
   }
   return out;
 };
+
+/* ---------------- V1.9.2 ---------------- */
+
+export const V192_KEY = 'v1.9.2';
+export const V192_NAME = 'V1.9.2 Off-season Powerbuilding';
+export const V192_NOTE = 'Larsen / Backoff Volume / RPE & Accessory Quality Update';
+
+/** 월요일 Stop-and-go Bench 자리에 들어가는 Larsen Bench(다리 지지 없음, Feet-up Bench와 다른 운동) */
+export const LARSEN_ITEM: PrescriptionTemplate = {
+  id: 'mon_larsen', exerciseId: 'larsen_bench', model: 'double_progression', required: true, dpCriterion: 'all_sets',
+  note: 'Larsen Standard(다리를 들지 않고 바닥에서 떼어 leg drive 제거). 첫 세트 @7, 마지막 ≤8',
+  groups: [{ type: 'volume', count: 3, repMin: 6, repMax: 8, targetRpe: 7, targetRpeMin: 7, targetRpeMax: 8, rpeCap: 8 }],
+};
+
+/** 선택: 월요일 Comp Bench 기술 연습(기본 프로그램 세트 수에 넣지 않음, 진행 판정 없음) */
+export const BENCH_PRACTICE_ITEM: PrescriptionTemplate = {
+  id: 'mon_bench_tech', exerciseId: 'comp_bench', model: 'double_progression', required: false, practice: true,
+  note: 'Comp 자세·언랙·정지·leg drive 패턴 유지용 기술 연습. Comp Bench 진행·계수에 반영하지 않음',
+  groups: [{ type: 'volume', count: 2, repMin: 2, repMax: 3, targetRpe: 5.5, targetRpeMin: 5, targetRpeMax: 6, rpeCap: 6 }],
+};
+
+/** 보조 복합 운동(로우·인클라인 머신): 마지막 세트 ≤8.5 허용 */
+const COMPOUND_ACC_ITEMS = ['tue_row', 'thu_row', 'wed_incline'];
+
+/**
+ * V1.9.2 변환(순수 함수). 사용자가 바꾼 값은 덮어쓰지 않는다: 바꾸려는 값이 기존 기본값일 때만 바꾸고, 아니면 건너뛴 항목으로 알린다.
+ * - Squat·Conventional Backoff 4 → 3, High-bar 4 → 3세트
+ * - 월요일 Stop-and-go Bench(mon_sng) → Larsen Bench 3×6~8(새 항목 id, SnG 기록·배정과 섞이지 않음)
+ * - 로우·인클라인 머신 상한 8 → 8.5
+ */
+export const transformDaysV192 = (days: ProgramDayTemplate[]): { days: ProgramDayTemplate[]; changes: string[]; skipped: string[] } => {
+  const out = structuredClone(days);
+  const changes: string[] = []; const skipped: string[] = [];
+  const all = out.flatMap((d) => d.items);
+  const find = (id: string) => all.find((x) => x.id === id);
+  const setCount = (id: string, type: string, from: number, to: number, label: string) => {
+    const it = find(id); const g = it?.groups.find((x) => x.type === type);
+    if (!g) { skipped.push(`${label}: 항목이 없어 건너뜀`); return; }
+    if (g.count === from) { g.count = to; changes.push(`${label} ${from} → ${to}세트`); }
+    else if (g.count !== to) skipped.push(`${label}: 지금 ${g.count}세트로 직접 바꾼 값이라 유지`);
+  };
+  setCount('mon_sq', 'backoff', 4, 3, 'Comp Squat Backoff');
+  setCount('tue_conv', 'backoff', 4, 3, 'Comp Conventional Backoff');
+  setCount('wed_hsq', 'volume', 4, 3, 'High-bar Squat');
+  for (const d of out) {
+    const i = d.items.findIndex((x) => x.id === 'mon_sng');
+    if (i > -1) { d.items.splice(i, 1, structuredClone(LARSEN_ITEM)); changes.push('Stop-and-go Bench 5×8~10 → Larsen Bench 3×6~8 @7~8'); }
+  }
+  if (!all.some((x) => x.id === 'mon_sng') && !out.some((d) => d.items.some((x) => x.id === 'mon_larsen'))) skipped.push('Stop-and-go Bench 항목이 없어 Larsen을 넣지 않음');
+  for (const id of COMPOUND_ACC_ITEMS) {
+    const g = find(id)?.groups[0];
+    if (g && g.rpeCap === 8) { g.rpeCap = 8.5; changes.push(`${id === 'wed_incline' ? 'Incline Chest Press' : 'Row'}(${id}) 마지막 세트 상한 8 → 8.5`); }
+  }
+  return { days: out, changes, skipped };
+};
+
+/** 최신 버전에 V1.9.2 변환을 적용했을 때의 변경 미리보기 */
+export const previewV192 = (db: Db) => {
+  const latest = Object.values(db.versions).sort((a, b) => b.version - a.version)[0];
+  if (!latest) return null;
+  const r = transformDaysV192(latest.days);
+  const count = (days: ProgramDayTemplate[]) => days.reduce((n, d) => n + d.items.filter((x) => !x.practice).reduce((m, x) => m + x.groups.reduce((k, g) => k + g.count, 0), 0), 0);
+  return { ...r, before: count(latest.days), after: count(r.days), from: latest };
+};
+
+/**
+ * 사용자 승인으로 V1.9.2 적용: 새 버전(이전 버전은 그대로 보존)을 이번 주부터 만들고, 오늘 이후 아직 손대지 않은 계획만 새 처방으로 다시 만든다.
+ * 이미 기록한 세션·진행 중 세션·옮긴 세션·지난 날짜는 바뀌지 않는다. 기록·계수·진행 상태·슬롯 배정·ARM은 건드리지 않는다.
+ */
+export const applyV192 = (db: Db, ctx: Ctx): Patch => {
+  const pv = previewV192(db);
+  if (!pv) return { settings: { programUpdates: { ...db.settings.programUpdates, [V192_KEY]: { status: 'applied', at: ctx.now, changes: [] } } } };
+  if (db.settings.programUpdates?.[V192_KEY]?.status === 'applied') throw new Error('이미 적용한 업데이트입니다');
+  const v = fromTodayVersion(db, ctx, pv.days, V192_NOTE)!;
+  const version = { ...v.put!.versions![0], name: V192_NAME };
+  return {
+    put: { versions: [version] }, del: v.del,
+    settings: { programUpdates: { ...db.settings.programUpdates, [V192_KEY]: { status: 'applied', at: ctx.now, versionId: version.id, changes: [...pv.changes, ...pv.skipped.map((x) => `유지: ${x}`)] } } },
+  };
+};
+
+export const dismissV192 = (db: Db, ctx: Ctx): Patch => ({ settings: { programUpdates: { ...db.settings.programUpdates, [V192_KEY]: { status: 'dismissed', at: ctx.now } } } });
+
+/** 기록이 하나도 없는 새 설치면 바로 적용할지(지킬 기록·계획이 없음) */
+export const isFreshInstall = (db: Db): boolean => !Object.values(db.performed).some((p) => !p.deleted);
+
+/** 월요일 Comp Bench 기술 연습 켜기/끄기: 새 버전을 오늘부터(손대지 않은 계획만) */
+export const setBenchPractice = (db: Db, on: boolean, ctx: Ctx): Patch => {
+  const latest = Object.values(db.versions).sort((a, b) => b.version - a.version)[0];
+  if (!latest) throw new Error('프로그램이 없습니다');
+  const has = latest.days.some((d) => d.items.some((x) => x.id === BENCH_PRACTICE_ITEM.id));
+  if (has === on) return {};
+  const days = structuredClone(latest.days).map((d) => {
+    if (!on) return { ...d, items: d.items.filter((x) => x.id !== BENCH_PRACTICE_ITEM.id) };
+    if (d.weekday !== 1) return d;
+    const i = d.items.findIndex((x) => x.id === 'mon_larsen' || x.id === 'mon_sng');
+    const items = [...d.items];
+    items.splice(i > -1 ? i : items.length, 0, structuredClone(BENCH_PRACTICE_ITEM));
+    return { ...d, items };
+  });
+  const v = fromTodayVersion(db, ctx, days, on ? '월요일 Comp Bench 기술 연습 추가(선택)' : '월요일 Comp Bench 기술 연습 제외')!;
+  return { put: { versions: [{ ...v.put!.versions![0], name: latest.name }] }, del: v.del };
+};

@@ -6,6 +6,8 @@ import type { Db, Exercise, ISODate, PerformedSet, PlannedSet } from '../domain/
 import { recommendBackoff } from '../engine/backoff';
 import { evaluateBackoffFatigue, recommendNextBackoffSet, recommendPolicyBackoff, PolicyBackoff } from '../engine/backoffPolicy';
 import { driftHistory, policyFor } from './backoffPolicy';
+import { effortModeOf, isQualityMode } from '../domain/effort';
+import { BACKOFF_LAST_GUIDE } from '../domain/defaults';
 import { validateSetInput, FORMULA_VERSION } from '../engine/e1rm';
 import {
   armPercentLoad, calculateConservativeE1RM, calculateTargetLoad, estimateVariationLoad, estimateWeightedBodyweightLoad, recommendNextSetLoad,
@@ -36,11 +38,13 @@ export interface Suggestion {
   /** 지난 세션 판정에 Fast-track이 적용됐는지 */
   fastTrack?: boolean;
   /** Comp SBD 첫 Backoff: RTS + 비율 상한 계산 근거 */
-  backoff?: PolicyBackoff & { targetMin: number; targetMax: number };
+  backoff?: PolicyBackoff & { targetMin: number; targetMax: number; lastGuide?: string; cap?: number };
   /** Backoff 진행 중: 완료율, 같은 중량이면 마지막 세트 예상 RPE, 피로 경고 */
-  progress?: { done: number; total: number; predictedFinal: number | null; confidence: 'low' | 'normal'; warnings: string[] };
+  progress?: { done: number; total: number; predictedFinal: number | null; confidence: 'low' | 'normal'; warnings: string[]; drift?: number | null; lastGuide?: string; cap?: number };
   /** 선택지로 보여 줄 다른 중량(가벼울 때 소폭 증량) */
   altLoad?: number;
+  /** Backoff 과부하가 2회 연속일 때 Top: 증량과 유지 중 사용자 선택 */
+  choice?: { increase: number; hold: number; reasons: string[] };
 }
 
 export const livePerformed = (db: Db, pred: (p: PerformedSet) => boolean): PerformedSet[] =>
@@ -147,7 +151,8 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
   const startReps = isTop ? (set.reps ?? 1) : (set.repMin ?? set.reps ?? 1);
   // 첫 중량은 목표 범위 아래쪽(최대 @7)으로: 세트가 쌓이며 RPE가 오를 여유를 둔다(하이바 @6.5~7 → @6.5)
   const spec = inst.groups.find((g) => g.type === set.type);
-  const startRpe = isTop ? (set.targetRpe ?? 7.5) : Math.min(7, spec?.targetRpeMin ?? set.targetRpe ?? 7);
+  // 보조(품질 모드)는 목표 하단 그대로(고립 @8~9 → @8), 그 외는 최대 @7
+  const startRpe = isTop ? (set.targetRpe ?? 7.5) : isQualityMode(effortModeOf(ex)) ? Math.min(8, spec?.targetRpeMin ?? set.targetRpe ?? 7) : Math.min(7, spec?.targetRpeMin ?? set.targetRpe ?? 7);
   const targetReps = set.reps ?? set.repMax ?? 1;
   const targetRpe = set.targetRpe ?? 7.5;
 
@@ -156,7 +161,17 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
     return { load: 0, kind: 'bodyweight_only', method: 'bodyweight_only', confidence: hasOwnHistory(db, ex.id) ? 'record' : 'none', basis: { targetReps, targetRpe }, message: '외부 중량 0kg으로 시작해 반복수로 진행합니다' };
   }
 
+  // 기술 연습: 본 운동의 다음 중량을 쓰지 않고 e1RM에서 목표 반복·RPE로(없으면 보정)
+  if (inst.practice) {
+    if (last && last.weight !== null) return { load: last.weight, kind: 'next_set', message: '기술 연습: 같은 중량으로 자세에 집중하세요', action: 'keep' };
+    return ownStart(db, ex, set.repMin ?? set.reps ?? 2, set.targetRpe ?? 5.5, bw, 'start') ?? calibrate(set.repMin ?? 2, set.targetRpe ?? 5.5, ex);
+  }
   if (set.type === 'top') {
+    const ov = st?.lastDecision?.backoffOverload;
+    if (st?.nextLoad != null && ov && !ov.chosen && ov.streak >= 2 && ov.holdLoad != null && ov.holdLoad < st.nextLoad) {
+      return { load: st.nextLoad, kind: 'progression', method: 'progression', confidence: 'record', choice: { increase: st.nextLoad, hold: ov.holdLoad, reasons: ov.reasons },
+        message: `Top은 성공했지만 Backoff 과부하가 ${ov.streak}회 연속입니다(${ov.reasons.join(', ')}). 증량 ${st.nextLoad}kg과 유지 ${ov.holdLoad}kg 중 고르세요` };
+    }
     if (st?.nextLoad != null) return { load: st.nextLoad, kind: 'progression', method: 'progression', confidence: 'record', fastTrack: !!st.lastDecision?.fastTrack?.applied, ...(st.lastDecision?.fastTrack?.applied ? { round: { raw: st.lastDecision.fastTrack.raw, mode: st.lastDecision.fastTrack.rounding as 'nearest', step: st.lastDecision.fastTrack.step } } : {}), message: st.lastDecision?.reason ?? '지난 세션 기준 추천' };
     return ownStart(db, ex, startReps, startRpe, bw, 'top') ?? calibrate(startReps, startRpe, ex);
   }
@@ -175,7 +190,7 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
         return {
           load: r.rounded, kind: 'backoff', round: { raw: r.raw, mode: 'floor', step }, personalized: r.k !== 1,
           basis: { e1rm: r.e1rmConservative, kIndividual: r.k, targetReps, targetRpe: pol.targetRpe, raw: r.raw },
-          backoff: { ...r, targetMin: pol.min, targetMax: pol.max },
+          backoff: { ...r, targetMin: pol.min, targetMax: pol.max, lastGuide: BACKOFF_LAST_GUIDE[ex.id], cap: set.rpeCap },
           message: `Top ${top.weight}kg×${top.reps} @${top.rpe} 기준 ${targetReps}회 @${pol.min}~${pol.max}. RTS 계산값과 Top의 ${Math.round(pol.capRatio * 1000) / 10}% 중 낮은 쪽을 내림`,
           detail: { formulaVersion: r.formulaVersion, policy, modelA: { rtsRaw: r.rtsRaw, personalRaw: r.personalRaw, k: r.k, capRatio: r.capRatio, capLoad: r.capLoad, capApplied: r.capApplied, raw: r.raw, rounded: r.rounded, step }, modelB: r.modelB, e1rmConservative: r.e1rmConservative },
         };
@@ -190,7 +205,7 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
       const f = evaluateBackoffFatigue(backoffs, pol.fatigue);
       return {
         load: a.load, kind: 'next_set', message: a.reason, offerStop: a.offerStop, action: a.action, altLoad: a.altLoad,
-        progress: { done: backoffs.length, total, predictedFinal: a.predictedFinal, confidence: a.confidence, warnings: f.messages },
+        progress: { done: backoffs.length, total, predictedFinal: a.predictedFinal, confidence: a.confidence, warnings: f.messages, drift: f.drift.drift, lastGuide: BACKOFF_LAST_GUIDE[ex.id], cap: set.rpeCap },
         detail: { ...a, fatigue: f, policy: { version: pol.version } },
       };
     }
@@ -207,6 +222,10 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
   }
   // straight / volume: 세션 안에서는 직전 세트 RPE로 보정. 첫 작업 세트 뒤에는 가벼우면 올리는 것도 제안
   if (last && last.weight !== null) {
+    if (last.quality === 'breakdown') {
+      const load = Math.max(0, roundLoad(last.weight - stepOf(db, ex), stepOf(db, ex), 'floor'));
+      return { load, kind: 'next_set', action: 'decrease', offerStop: true, message: '직전 세트가 Breakdown(ROM·기술 유지 실패)이었습니다. 한 단위 낮추거나 남은 세트를 끝내세요' };
+    }
     if (last.rpe === undefined) return { load: last.weight, kind: 'next_set', message: '직전 세트와 같은 중량', action: 'keep' };
     const a = recommendNextSetLoad({ load: last.weight, reps: last.reps ?? targetReps, lastRpe: last.rpe, targetRpe, rpeCap: set.rpeCap, drift: set.type === 'straight' ? drift : 0, increment: stepOf(db, ex), reduceRounding: modeOf(db, ex, 'reduce'), increaseRounding: modeOf(db, ex, 'next_set'), isFirstSet: done.length === 1, bodyweight: bwArg });
     return { load: a.load, kind: 'next_set', message: a.reason, offerStop: a.offerStop, action: a.action, detail: { ...a } };

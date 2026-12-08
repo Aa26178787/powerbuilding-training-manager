@@ -11,7 +11,7 @@ import { calibrateInitialLoad, CONFIDENCE_KO, LOAD_UNIT_KO, METHOD_KO } from '..
 import { dayView, DayGroupView } from '../../application/selectors';
 import { armVariantKey, bodyweightFor, lastSessionSets, modeOf, stepOf, suggestForSet, Suggestion } from '../../application/recommend';
 import {
-  activeSession, deletePerformedSet, setEquipment, editPerformedSet, endSession, markSetDone, recordArmRow, recordSet, SessionReport,
+  activeSession, chooseOverload, deletePerformedSet, setEquipment, editPerformedSet, endSession, markSetDone, recordArmRow, recordSet, SessionReport,
   setNextLoad, setSessionBodyweight, skipSets, startSession, unskipSet,
 } from '../../application/session';
 import { addPlannedSets, commitChange, previewChange, reorderInstance } from '../../application/schedule';
@@ -23,6 +23,9 @@ import { DeloadCard } from '../DeloadCard';
 import { ensureWeeksFor, haptic, run, toast, todayStr, useApp } from '../store';
 import { Badge, Btn, Chip, cx, fmtKg, fmtW, incDisp, PLATE_COLOR, plateKey, Reveal, RpePicker, Sheet, Stepper, U } from '../components';
 import { DEFAULT_PLATES_LB, dispNum, localizeKg, parseWeight, unitOfEx, weightInput, type WeightUnit } from '../../domain/units';
+import { EFFORT_MODE_KO, effortModeOf, isQualityMode, QUALITY_KO, restGuide, restOf, showsQuality } from '../../domain/effort';
+import { BACKOFF_LAST_GUIDE } from '../../domain/defaults';
+import type { SetQuality } from '../../domain/types';
 
 const FLAG_KO: Record<IssueFlag, string> = {
   equipment_failure: '장비 문제', grip_slip: '그립 미끄러짐', j_cup_collision: 'J컵 충돌', unusual_shoes: '평소와 다른 신발',
@@ -90,6 +93,34 @@ const FlagPicker = ({ flags, onChange }: { flags: IssueFlag[]; onChange: (f: Iss
 );
 
 /** 기록 수정·삭제 또는 계획 외 세트 기록 */
+/** 수행 품질 고르기. 고르지 않으면 미평가(품질 모드는 완료 버튼이 Clean 확정) */
+const QUALITY_HELP: Record<Exclude<SetQuality, 'unrated'>, string> = {
+  clean: '목표 ROM·기술 유지, 반동·보상 없이 계획 반복 수행',
+  limit: '한계 근접, 마지막 반복이 느려도 ROM·기술 유지',
+  breakdown: 'ROM 감소·과도한 반동, 정상 반복으로 보기 어려움',
+};
+const QualityPicker = ({ value, onChange, disabled }: { value: SetQuality | null; onChange: (q: SetQuality | null) => void; disabled?: boolean }) => (
+  <div>
+    <div role="radiogroup" aria-label="수행 품질" className="grid grid-cols-3 gap-1.5">
+      {(['clean', 'limit', 'breakdown'] as const).map((q) => (
+        <button key={q} type="button" role="radio" aria-checked={value === q} disabled={disabled} onClick={() => onChange(value === q ? null : q)}
+          className={cx('press h-10 rounded-lg border text-[13px] font-semibold', value === q ? (q === 'breakdown' ? 'border-p25 bg-p25/20' : 'border-chalk bg-chalk text-iron') : 'border-rail text-dust')}>{QUALITY_KO[q]}</button>
+      ))}
+    </div>
+    {value && value !== 'unrated' && <p className="mt-1 text-[11px] text-dust">{QUALITY_HELP[value]}</p>}
+  </div>
+);
+
+/** 휴식 타이머에서 '세트 시작'을 누르면 직전 세트 이후 실제 휴식을 다음 기록에 붙인다(누르지 않으면 기록하지 않음) */
+let pendingRest: { afterId: string; seconds: number } | null = null;
+const takeRest = (db: Db, sessionId: string | undefined): number | null => {
+  if (!pendingRest || !sessionId) return null;
+  const last = Object.values(db.performed).filter((p) => !p.deleted && p.sessionId === sessionId).sort((a, b) => b.performedAt.localeCompare(a.performedAt))[0];
+  const r = last && last.id === pendingRest.afterId ? pendingRest.seconds : null;
+  pendingRest = null;
+  return r;
+};
+
 const RecordSheet = ({ t, onClose }: { t: EditTarget; onClose: () => void }) => {
   const p = t.perf;
   const isStatic = p ? p.seconds !== undefined : !!t.group.sets[0]?.seconds;
@@ -100,11 +131,13 @@ const RecordSheet = ({ t, onClose }: { t: EditTarget; onClose: () => void }) => 
   const [rpe, setRpe] = useState<number | null>(p?.rpe ?? null);
   const [flags, setFlags] = useState<IssueFlag[]>(p?.flags ?? []);
   const [note, setNote] = useState(p?.note ?? '');
+  const [quality, setQuality] = useState<SetQuality | null>(p?.quality && p.quality !== 'unrated' ? p.quality : null);
+  const withQ = showsQuality(t.group.exercise);
   const inc = incDisp(t.group.exercise, eu);
   const save = async () => {
     const w = parseWeight(weight, eu);
     const n = Number(reps);
-    const body = { weight: w, rpe: rpe ?? undefined, flags, note: note || undefined, ...(isStatic ? { seconds: n } : { reps: n }) };
+    const body = { weight: w, rpe: rpe ?? undefined, flags, note: note || undefined, ...(isStatic ? { seconds: n } : { reps: n }), ...(withQ ? { quality: quality ?? 'unrated' as const } : {}) };
     const r = p
       ? await run((db, ctx) => editPerformedSet(db, p.id, body, ctx))
       : await run((db, ctx) => recordSet(db, { plannedSetId: null, instanceId: t.group.instance.id, exerciseId: t.group.exercise.id, date: t.date, type: 'extra', ...body }, ctx));
@@ -126,6 +159,7 @@ const RecordSheet = ({ t, onClose }: { t: EditTarget; onClose: () => void }) => 
         <Stepper label={t.group.exercise.loadMode === 'bodyweight_plus' ? '추가 중량' : '중량'} unit={U(eu)} value={weight} onChange={setWeight} steps={[inc]} />
         <Stepper label={isStatic ? '유지 시간' : '반복수'} unit={isStatic ? '초' : '회'} value={reps} onChange={setReps} steps={[1]} decimal={false} />
         <RpePicker value={rpe} onChange={setRpe} />
+        {withQ && <div><div className="mb-1 text-[11px] text-dust">수행 품질(고르지 않으면 미평가)</div><QualityPicker value={quality} onChange={setQuality} /></div>}
         <div><div className="mb-1 text-[11px] text-dust">이상 태그. 표시한 세트는 진행 판정과 계수 학습에서 뺄 수 있습니다</div><FlagPicker flags={flags} onChange={setFlags} /></div>
         <label className="block"><span className="mb-1 block text-[11px] text-dust">메모</span><input className="field" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} /></label>
         {p && <p className="text-xs text-dust">수정 전 값은 변경 이력에 남고, 당시 추천 중량 기록은 지워지지 않습니다.</p>}
@@ -146,7 +180,8 @@ const Advice = ({ sug, onStop, onUse, openCount, disabled, u }: { sug: Suggestio
   const bo = sug.backoff;
   if (bo) {
     // 첫 Backoff: RTS 계산 → 개인계수 → 비율 상한 → 내림
-    rows.push(['목표', `${b?.targetReps ?? ''}회 @${bo.targetMin}~${bo.targetMax} (계산 ${bo.targetRpe})`]);
+    rows.push(['첫 Backoff 목표', `${b?.targetReps ?? ''}회 @${bo.targetMin}~${bo.targetMax} (계산 ${bo.targetRpe})`]);
+    rows.push(['마지막 허용', `${bo.lastGuide ?? ''} 권장, 상한 @${bo.cap ?? 8}(목표 아님)`]);
     rows.push(['Top 보수적 e1RM', fmtW(bo.e1rmConservative, u)]);
     rows.push(['RTS 계산값', fmtW(bo.rtsRaw, u)]);
     rows.push(['개인계수 적용', `${fmtW(bo.personalRaw, u)} (k ${bo.k.toFixed(3)})`]);
@@ -158,7 +193,7 @@ const Advice = ({ sug, onStop, onUse, openCount, disabled, u }: { sug: Suggestio
   const pr = sug.progress;
   const prog = pr && (
     <div className="mt-1.5 space-y-0.5 text-[12px] leading-[1.45]">
-      <div className="num text-dust">Backoff {pr.done}/{pr.total}세트 완료{pr.predictedFinal !== null ? `, 같은 중량이면 마지막 세트 약 @${Math.round(pr.predictedFinal * 2) / 2}${pr.confidence === 'low' ? ' (참고값, 기록 부족)' : ''}` : ''}</div>
+      <div className="num text-dust">Backoff {pr.done}/{pr.total}세트 완료{pr.drift != null && pr.done >= 2 ? `, RPE Drift ${pr.drift >= 0 ? '+' : ''}${pr.drift}` : ''}{pr.predictedFinal !== null ? `, 같은 중량이면 마지막 세트 약 @${Math.round(pr.predictedFinal * 2) / 2}${pr.confidence === 'low' ? ' (참고값, 기록 부족)' : ''}` : ''}{pr.lastGuide ? `. 마지막 ${pr.lastGuide}, 상한 @${pr.cap ?? 8}` : ''}</div>
       {pr.warnings.map((w) => <div key={w} className="text-p25">{w}</div>)}
     </div>
   );
@@ -419,9 +454,13 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
   const [calib, setCalib] = useState<Calib | null>(null);
   const [reason, setReason] = useState<string | null>(null);
   const [assist, setAssist] = useState<'band' | 'machine' | null>(null);
+  const [quality, setQuality] = useState<SetQuality | null>(null);
+  const mode = effortModeOf(g.exercise);
+  const qMode = isQualityMode(mode);
+  const withQ = showsQuality(g.exercise) && !g.instance.practice;
   // 다음 세트로 넘어가거나 추천값이 바뀌면 새로 채운다(같은 세트 안에서 고친 값은 유지)
   useEffect(() => {
-    setWeight(weightInput(initW, wu)); setReps(String(initR)); setRpe(null); setFlags([]); setShowFlags(false); setReason(null); setCalib(null);
+    setWeight(weightInput(initW, wu)); setReps(String(initR)); setRpe(null); setFlags([]); setShowFlags(false); setReason(null); setCalib(null); setQuality(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active?.id, sug?.load, g.exercise.id, wu]);
   // 입력칸은 표시 단위, 저장·계산은 kg
@@ -447,8 +486,11 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
     if (!active || busy) return;
     setBusy(true);
     const n = Number(reps);
+    // 품질 모드: 완료 버튼 = 정상 완료(Clean) 확정. 다른 상태면 먼저 고른다. Variation은 고른 경우에만 기록
+    const q: SetQuality | undefined = withQ ? (quality ?? (qMode ? 'clean' : undefined)) : undefined;
     const r = await run<string>((d, ctx) => {
-      const patch = recordSet(d, { plannedSetId: active.id, exerciseId: g.exercise.id, date, weight: w, rpe: rpe ?? undefined, flags, ...(assist ? { assist } : {}), ...(calib ? { calibration: { load: calib.load, raw: calib.raw, method: 'warmup', confidence: 'estimate' as const, inputs: calib.inputs } } : {}), ...(reason && edited ? { editReason: reason } : {}), ...(active.seconds ? { seconds: n } : { reps: n }) }, ctx);
+      const restSeconds = takeRest(d, activeSession(d)?.id);
+      const patch = recordSet(d, { plannedSetId: active.id, exerciseId: g.exercise.id, date, weight: w, rpe: rpe ?? undefined, flags, ...(q ? { quality: q } : {}), ...(restSeconds !== null ? { restSeconds } : {}), ...(assist ? { assist } : {}), ...(calib ? { calibration: { load: calib.load, raw: calib.raw, method: 'warmup', confidence: 'estimate' as const, inputs: calib.inputs } } : {}), ...(reason && edited ? { editReason: reason } : {}), ...(active.seconds ? { seconds: n } : { reps: n }) }, ctx);
       return { patch, result: patch.put!.performed![0].id };
     });
     setBusy(false);
@@ -492,10 +534,11 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
           <div className="mt-2 flex justify-end"><UnitToggle db={db} ex={g.exercise} disabled={disabled} /></div>
           <div className="mt-1"><BigNumber value={weight} onChange={setWeight} onStep={bumpW} step={inc} unit={wu} label={`${labelOf(active)} 중량`} disabled={disabled} /></div>
           <div className="mx-auto mt-1 max-w-[220px]"><BigNumber value={reps} onChange={setReps} onStep={bumpR} step={1} unit={unit} label={`${labelOf(active)} ${active.seconds ? '유지 시간' : '반복수'}`} size="md" disabled={disabled} /></div>
+          {withQ && <div className="mt-3"><QualityPicker value={quality} onChange={setQuality} disabled={disabled} /></div>}
           <div className="mt-3"><RpeCells value={rpe} onChange={setRpe} lo={active.targetRpe} hi={active.targetRpeMax} cap={active.rpeCap} disabled={disabled} /></div>
           {rpe !== null && rpe > active.rpeCap
             ? <p className="mt-1.5 text-[12px] leading-[1.45] text-p25">상한 @{active.rpeCap}을 넘습니다. 기록은 그대로 남고 다음 세트는 감량을 제안합니다.</p>
-            : <p className="mt-1.5 text-[11px] text-dust">밑줄은 목표 RPE {targetRpe(active)}</p>}
+            : <p className="mt-1.5 text-[11px] leading-[1.45] text-dust">{rpeCaption(g, active, qMode)}</p>}
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             <Chip className={cx(flags.length > 0 && '!bg-p25/25')} onClick={() => setShowFlags(!showFlags)} aria-expanded={showFlags}><Flag size={13} aria-hidden />{flags.length ? `태그 ${flags.length}` : '태그'}</Chip>
             <Chip disabled={disabled} onClick={() => void run((d, ctx) => skipSets(d, [active.id], false, '사용자 스킵', ctx))}><SkipForward size={13} aria-hidden />이 세트 건너뛰기</Chip>
@@ -523,11 +566,26 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
       {g.extras.length > 0 && <div className="num mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-dust"><span>계획 외 세트</span>{g.extras.map((p) => <Chip key={p.id} onClick={() => onEdit({ perf: p, group: g, date })}>{short(p, wu)}</Chip>)}</div>}
       {focused && active && (
         <ActionBar onClick={complete} disabled={disabled || busy || reps === '' || (weight === '' && g.exercise.loadMode !== 'bodyweight_plus')}>
-          {weight === '' && g.exercise.loadMode !== 'bodyweight_plus' ? '중량을 넣으세요' : <>{labelOf(active)} 기록 <span className="num-d text-[19px] font-semibold">{weight === '' ? '' : `${fmtKg(w, wu)}${wu} × `}{reps || '?'}{unit === '초' ? '초' : ''}{rpe !== null ? ` @${rpe}` : ''}</span></>}
+          {weight === '' && g.exercise.loadMode !== 'bodyweight_plus' ? '중량을 넣으세요' : <>{labelOf(active)} 기록 <span className="num-d text-[19px] font-semibold">{weight === '' ? '' : `${fmtKg(w, wu)}${wu} × `}{reps || '?'}{unit === '초' ? '초' : ''}{rpe !== null ? ` @${rpe}` : ''}</span>{withQ && (quality || qMode) ? <span className="ml-1.5 text-[13px] font-semibold opacity-80">{QUALITY_KO[quality ?? 'clean']}</span> : null}</>}
         </ActionBar>
       )}
     </div>
   );
+};
+
+/** RPE 밑줄 안내: 정책 Backoff는 첫 세트·이후·상한을 구분, 품질 모드는 RPE가 선택임을 알린다 */
+const rpeCaption = (g: DayGroupView, s: PlannedSet, qMode: boolean): string => {
+  if (s.type === 'backoff' && BACKOFF_LAST_GUIDE[g.exercise.id] && s.targetRpe !== undefined && s.targetRpe <= 6.5) {
+    const first = g.sets.find((x) => x.type === 'backoff')?.id === s.id;
+    return first ? `첫 Backoff 목표 @${targetRpe(s)}. 이후 세트는 자연스럽게 올라도 되고, 마지막은 ${BACKOFF_LAST_GUIDE[g.exercise.id]}, 상한 @${s.rpeCap}(목표 아님)`
+      : `이후 Backoff: 자연스러운 상승 허용(밑줄 @${targetRpe(s)}), 마지막 ${BACKOFF_LAST_GUIDE[g.exercise.id]}, 상한 @${s.rpeCap}`;
+  }
+  if (qMode) {
+    const gs = g.instance.groups.find((x) => x.type === s.type);
+    const ref = gs?.targetRpeMin !== undefined && gs.targetRpeMax !== undefined ? `@${gs.targetRpeMin}~${gs.targetRpeMax}` : `@${targetRpe(s)}`;
+    return `RPE는 선택 입력입니다. 참고 강도 ${ref}, 마지막 ≤${s.rpeCap}. 반복수와 수행 품질로 진행합니다`;
+  }
+  return `밑줄은 목표 RPE ${targetRpe(s)}`;
 };
 
 /** ARM 입력 구역: 왼팔·오른팔 중량을 함께 넣는다 */
@@ -765,7 +823,7 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
   const role = ROLE[g.exercise.role] ?? ROLE.accessory;
   const eu = unitOfEx(g.exercise, db.settings);
   const prevSummary = !focused && !started ? summarize(lastSessionSets(db, g.exercise.id, date, arm ? armVariantKey(db, g.instance.id) : undefined).filter((p) => p.plannedSetId !== null), eu) : '';
-  const hasTags = !!(g.instance.deload || g.movedFrom || arm?.rom || (arm?.execution.length ?? 0) > 0 || arm?.loadNote || (arm && arm.sourceMissing.includes('intensity')) || arm?.userFilled);
+  const hasTags = !!(g.instance.practice || isQualityMode(effortModeOf(g.exercise)) || g.instance.deload || g.movedFrom || arm?.rom || (arm?.execution.length ?? 0) > 0 || arm?.loadNote || (arm && arm.sourceMissing.includes('intensity')) || arm?.userFilled);
   const showBody = g.sets.length > 0 && (focused || (started && !finished) || (finished && expand));
   const nextLine = finished && dec && dec.instanceId === g.instance.id && !arm ? `다음 세션 ${fmtW(st.nextLoad, eu)}. ${localizeKg(dec.reason, eu)}` : '';
   const slot = !arm ? slotById(db, g.instance.slotId) : undefined;
@@ -807,6 +865,8 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           {g.movedFrom && <Tag>{fmtDateKo(g.movedFrom)}에서 옮김</Tag>}
           {g.instance.deload && <Tag>디로드</Tag>}
+          {g.instance.practice && <Tag>기술 연습, 진행 판정 없음</Tag>}
+          {!arm && isQualityMode(effortModeOf(g.exercise)) && <Tag>{EFFORT_MODE_KO[effortModeOf(g.exercise)]}</Tag>}
           {arm?.rom && <Tag>{arm.rom}</Tag>}
           {arm?.execution.map((e) => <Tag key={e}>{e}</Tag>)}
           {arm?.loadNote && <Tag>{arm.loadNote}</Tag>}
@@ -823,6 +883,16 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
           </div>
         </div>
       )}
+      {focused && dec && !arm && dec.backoffOverload && dec.backoffOverload.streak >= 2 && dec.backoffOverload.holdLoad != null && !dec.backoffOverload.chosen && dec.action === 'increase' && (
+        <div className="mt-3 border-t border-rail pt-3 text-[13px] leading-[1.45]">
+          <div>Backoff 과부하 {dec.backoffOverload.streak}회 연속({dec.backoffOverload.reasons.join(', ')}). 회복·휴식·중량을 점검하고 이번 Top을 고르세요.</div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <Btn onClick={() => void run((d, ctx) => chooseOverload(d, g.exercise.id, 'increase', ctx))}>증량 {fmtW(dec.nextLoad ?? 0, eu)}</Btn>
+            <Btn onClick={() => void run((d, ctx) => chooseOverload(d, g.exercise.id, 'hold', ctx))}>유지 {fmtW(dec.backoffOverload.holdLoad, eu)}</Btn>
+          </div>
+        </div>
+      )}
+      {focused && dec && !arm && dec.notes?.length && dec.instanceId !== g.instance.id ? <p className="mt-2 text-[12px] leading-[1.45] text-dust">지난번: {dec.notes.join(' / ')}</p> : null}
       {arm && g.sets.length === 0 && <ArmFill g={g} />}
       {showBody && (
         <Reveal key={focused ? 'f' : 'r'} className={cx(!focused && 'pl-8')}>
@@ -865,7 +935,7 @@ const ReportSheet = ({ report, onClose }: { report: SessionReport; onClose: () =
 };
 
 /** 휴식 타이머: 세트 체크 후 자동 시작, ±15초 조정, 권장 시간에 한 번 진동. 진행 막대는 일정 속도(linear) */
-const RestTimer = ({ since, target, onClose }: { since: string; target: number; onClose: () => void }) => {
+const RestTimer = ({ since, target, range, onClose, onStart }: { since: string; target: number; range?: string; onClose: () => void; onStart: (sec: number) => void }) => {
   const [now, setNow] = useState(Date.now());
   const [extra, setExtra] = useState(0);
   const elapsed = Math.max(0, Math.floor((now - new Date(since).getTime()) / 1000));
@@ -881,10 +951,11 @@ const RestTimer = ({ since, target, onClose }: { since: string; target: number; 
       <div className="mx-auto flex h-[56px] max-w-[520px] items-center gap-2 px-4">
         <Timer size={18} className={done ? 'text-p10' : 'text-dust'} aria-hidden />
         <span className="num-d text-[22px] leading-none">{mmss(elapsed)}</span>
-        <span className="num text-[12px] text-dust">/ {mmss(goal)}{done ? ', 휴식 충분' : ''}</span>
+        <span className="num text-[12px] leading-tight text-dust">/ {mmss(goal)}{done ? ', 충분' : ''}{range ? <span className="block">권장 {range}</span> : null}</span>
         <span className="ml-auto flex gap-1">
-          <Chip className="!h-9 px-3 num-d !text-[15px]" onClick={() => setExtra(extra - 15)} aria-label="권장 시간 15초 줄이기">−15</Chip>
-          <Chip className="!h-9 px-3 num-d !text-[15px]" onClick={() => setExtra(extra + 15)} aria-label="권장 시간 15초 늘리기">+15</Chip>
+          <Chip className="!h-9 px-2.5 num-d !text-[15px]" onClick={() => setExtra(extra - 15)} aria-label="권장 시간 15초 줄이기">−15</Chip>
+          <Chip className="!h-9 px-2.5 num-d !text-[15px]" onClick={() => setExtra(extra + 15)} aria-label="권장 시간 15초 늘리기">+15</Chip>
+          <Chip className="!h-9 px-2.5 !text-[13px] !bg-chalk !text-iron" onClick={() => onStart(elapsed)} aria-label="다음 세트 시작(휴식시간 기록)">세트 시작</Chip>
           <button type="button" className="press flex h-11 w-11 items-center justify-center rounded-lg text-dust" onClick={onClose} aria-label="휴식 타이머 닫기"><X size={16} aria-hidden /></button>
         </span>
       </div>
@@ -922,7 +993,10 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
   const offerArm = !!armNext && date >= today && armPrefer.includes(weekdayOf(date)) && !groups.some((g) => g.instance.track === 'arm');
   // 휴식 권장: 고강도 복합 4분, ARM RPE 9 이상 3분 30초, 그 외 2~2분 30초
   const lastSet = here ? Object.values(db.performed).filter((p) => !p.deleted && p.sessionId === here.id).sort((a, b) => b.performedAt.localeCompare(a.performedAt))[0] : undefined;
-  const restTarget = !lastSet ? 0 : lastSet.exerciseId.startsWith('arm:') ? ((lastSet.rpe ?? 0) >= 9 ? 210 : 150) : ['top', 'backoff', 'straight'].includes(lastSet.type) ? 240 : 120;
+  // 운동별 기본 휴식(사용자 지정 가능). ARM은 RPE 9 이상 3분 30초, 그 외 2분 30초
+  const lastEx = lastSet ? db.exercises[lastSet.exerciseId] : undefined;
+  const restTarget = !lastSet ? 0 : lastSet.exerciseId.startsWith('arm:') ? ((lastSet.rpe ?? 0) >= 9 ? 210 : 150) : restOf(lastEx);
+  const restRange = lastEx && !lastSet?.exerciseId.startsWith('arm:') ? (lastEx.restSec ? undefined : restGuide(lastEx).range) : undefined;
   const moreToDo = groups.some(hasOpen);
 
   const finish = async () => {
@@ -1019,7 +1093,7 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
           </m.div>
         ))}
       </div>
-      {db.settings.restTimer && lastSet && moreToDo && timerOff !== lastSet.id && !edit && !report && <RestTimer key={lastSet.id} since={lastSet.performedAt} target={restTarget} onClose={() => setTimerOff(lastSet.id)} />}
+      {db.settings.restTimer && lastSet && moreToDo && timerOff !== lastSet.id && !edit && !report && <RestTimer key={lastSet.id} since={lastSet.performedAt} target={restTarget} range={restRange} onClose={() => setTimerOff(lastSet.id)} onStart={(sec) => { pendingRest = { afterId: lastSet.id, seconds: sec }; setTimerOff(lastSet.id); toast(`휴식 ${Math.floor(sec / 60)}분 ${sec % 60}초를 다음 세트에 기록합니다`); }} />}
       {edit && <RecordSheet t={edit} onClose={() => setEdit(null)} />}
       {report && <ReportSheet report={report} onClose={() => setReport(null)} />}
     </div>
