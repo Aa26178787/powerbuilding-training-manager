@@ -1,7 +1,7 @@
 // 프로그램 조회·편집. 저장하면 새 버전이 만들어지고 과거 세션의 처방·기록은 바뀌지 않는다.
 import { useState } from 'react';
 import type { Exercise, PrescriptionTemplate, ProgramDayTemplate, SetGroupSpec } from '../../domain/types';
-import { resolveItemExercise, saveProgramVersion, versionForWeek } from '../../application/plan';
+import { resolveItemExercise, resolveItemSlot, saveProgramVersion, versionForWeek } from '../../application/plan';
 import { assignItem, slotOptions } from '../../application/slots';
 import { allSlots, CATEGORIES, slotById } from '../../domain/slots';
 import { addDays, fmtDateKo, weekStart, WEEKDAY_KO } from '../../engine/dates';
@@ -49,7 +49,7 @@ export const ProgramScreen = () => {
   const days = draft ?? latest.days;
   const day = days.find((d) => d.weekday === wd);
   // 편집을 시작할 때 슬롯 항목은 지금 실제로 배정된 운동으로 채운다(저장하면서 배정을 되돌리지 않게)
-  const resolved = () => (draft ? structuredClone(draft) : latest.days.map((d) => ({ ...d, items: d.items.map((it) => ({ ...structuredClone(it), exerciseId: resolveItemExercise(db, it, latest.days) })) })));
+  const resolved = () => (draft ? structuredClone(draft) : latest.days.map((d) => ({ ...d, items: d.items.map((it) => ({ ...structuredClone(it), exerciseId: resolveItemExercise(db, it, latest.days), ...(resolveItemSlot(db, it) ? { slotId: resolveItemSlot(db, it) } : {}) })) })));
   const edit = (fn: (d: ProgramDayTemplate[]) => void) => { const next = resolved(); fn(next); setDraft(next); };
   const dayOf = (d: ProgramDayTemplate[]) => {
     let x = d.find((q) => q.weekday === wd);
@@ -69,9 +69,9 @@ export const ProgramScreen = () => {
     for (const d of draft) for (const it of d.items) {
       if (!it.slotId) continue;
       const cur = latest.days.flatMap((x) => x.items).find((x) => x.id === it.id);
-      if (cur && resolveItemExercise(db, cur, latest.days) === it.exerciseId) continue;
+      if (cur && resolveItemExercise(db, cur, latest.days) === it.exerciseId && resolveItemSlot(db, cur) === it.slotId) continue;
       if (!cur) continue;
-      await run((x, ctx) => assignItem(x, it.id, it.exerciseId, ctx, { fromDate: applyFrom }));
+      await run((x, ctx) => assignItem(x, it.id, it.exerciseId, ctx, { fromDate: applyFrom, slotId: it.slotId }));
     }
     setDraft(null); setNote(''); setIncr({}); toast(`새 버전을 저장했습니다. ${fmtDateKo(applyFrom)} 주부터 적용됩니다`);
   };
@@ -111,7 +111,7 @@ export const ProgramScreen = () => {
         {day?.items.map((it, idx) => {
           const exId = draft ? it.exerciseId : resolveItemExercise(db, it, days);
           const ex = db.exercises[exId];
-          const slot = slotById(db, it.slotId);
+          const slot = slotById(db, draft ? it.slotId : resolveItemSlot(db, it));
           return (
             <div key={it.id} className="rounded-xl bg-steel p-3">
               <div className="flex items-start justify-between gap-2">
@@ -125,11 +125,23 @@ export const ProgramScreen = () => {
               <details>
                 <summary className="tap flex cursor-pointer items-center text-xs text-dust">편집</summary>
                 {slot && (
-                  <label className="mt-2 block text-[11px] text-dust">선택 운동
-                    <select className="field mt-0.5 w-full" value={exId} onChange={(e) => edit((d) => { dayOf(d).items[idx].exerciseId = e.target.value; })}>
-                      {slotOptions(db, slot.id).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                    </select>
-                  </label>
+                  <div className="mt-2 grid grid-cols-2 gap-1.5">
+                    <label className="text-[11px] text-dust">부위·패턴(슬롯)
+                      <select className="field mt-0.5 w-full" value={slot.id} onChange={(e) => edit((d) => {
+                        // 다른 슬롯으로 바꾸면 그 슬롯의 첫 운동(즐겨찾기 우선)으로 채운다
+                        const t = dayOf(d).items[idx]; t.slotId = e.target.value;
+                        const opts = slotOptions(db, e.target.value);
+                        if (!opts.some((o) => o.id === t.exerciseId) && opts[0]) t.exerciseId = opts[0].id;
+                      })}>
+                        {CATEGORIES.map((c) => { const list = allSlots(db).filter((x) => x.categoryId === c.id); return list.length ? <optgroup key={c.id} label={c.name}>{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup> : null; })}
+                      </select>
+                    </label>
+                    <label className="text-[11px] text-dust">선택 운동
+                      <select className="field mt-0.5 w-full" value={exId} onChange={(e) => edit((d) => { dayOf(d).items[idx].exerciseId = e.target.value; })}>
+                        {slotOptions(db, slot.id).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                      </select>
+                    </label>
+                  </div>
                 )}
                 {it.groups.map((g, gi) => <GroupEditor key={gi} g={g} onChange={(ng) => edit((d) => { dayOf(d).items[idx].groups[gi] = ng; })} />)}
                 <div className="mt-2 grid grid-cols-2 gap-1.5">

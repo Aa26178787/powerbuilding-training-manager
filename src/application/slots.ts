@@ -50,8 +50,15 @@ const instanceUntouched = (db: Db, inst: PrescriptionInstance) => {
   return sets.length > 0 && sets.every((s) => s.status === 'planned') && !Object.values(db.performed).some((p) => p.instanceId === inst.id && !p.deleted);
 };
 
-const retarget = (db: Db, inst: PrescriptionInstance, exerciseId: string, sets: PlannedSet[]) => ({
-  inst: { ...inst, exerciseId, exerciseName: db.exercises[exerciseId].name, rev: inst.rev + 1 },
+/** 운동(필요하면 슬롯도) 바꾼 처방. 원래 프로그램 슬롯은 fromSlotId로 남긴다 */
+const withSlot = (inst: PrescriptionInstance, slotId: string | undefined): PrescriptionInstance => {
+  if (!slotId || slotId === inst.slotId) return inst;
+  const origin = inst.fromSlotId ?? inst.slotId;
+  const { fromSlotId: _f, ...rest } = inst; void _f;
+  return { ...rest, slotId, ...(origin && origin !== slotId ? { fromSlotId: origin } : {}) };
+};
+const retarget = (db: Db, inst: PrescriptionInstance, exerciseId: string, sets: PlannedSet[], slotId?: string) => ({
+  inst: withSlot({ ...inst, exerciseId, exerciseName: db.exercises[exerciseId].name, rev: inst.rev + 1 }, slotId),
   sets: sets.map((s) => ({ ...s, exerciseId, rev: s.rev + 1 })),
 });
 
@@ -86,20 +93,26 @@ export const assignSlot = (db: Db, slotId: string, exerciseId: string, ctx: Ctx,
  * 프로그램 항목 하나의 운동 바꾸기(같은 슬롯의 다른 항목은 그대로). fromDate 이후 아직 손대지 않은 그 항목 계획도 바꾼다.
  * 지난 기록·진행 상태는 그대로이며, 예전 운동으로 돌아오면 그 운동의 마지막 진행 상태를 쓴다.
  */
-export const assignItem = (db: Db, itemId: string, exerciseId: string, ctx: Ctx, opts: { fromDate?: ISODate } = {}): Patch => {
+export const assignItem = (db: Db, itemId: string, exerciseId: string, ctx: Ctx, opts: { fromDate?: ISODate; slotId?: string } = {}): Patch => {
   const ex = db.exercises[exerciseId];
   if (!ex || ex.archived) fail('운동을 찾을 수 없습니다');
   if (!itemId) fail('프로그램 항목을 찾을 수 없습니다');
+  if (opts.slotId && !slotById(db, opts.slotId)) fail('슬롯을 찾을 수 없습니다');
+  // 다른 슬롯을 골랐을 때만 슬롯을 따로 기록(원래 슬롯으로 돌아오면 비움)
+  const tmplSlot = Object.values(db.versions).sort((a, b) => b.version - a.version).flatMap((v) => v.days.flatMap((d) => d.items)).find((x) => x.id === itemId)?.slotId;
+  const slotOverride = opts.slotId && opts.slotId !== tmplSlot ? opts.slotId : '';
   const from = opts.fromDate ?? ctx.today;
   const instances: PrescriptionInstance[] = [];
   const plannedSets: PlannedSet[] = [];
   for (const inst of Object.values(db.instances)) {
-    if (inst.track !== 'pb' || itemIdOf(inst) !== itemId || inst.id.includes('~') || inst.originalDate < from || inst.exerciseId === exerciseId || !instanceUntouched(db, inst)) continue;
-    const r = retarget(db, inst, exerciseId, Object.values(db.plannedSets).filter((s) => s.instanceId === inst.id));
+    const wantSlot = slotOverride || tmplSlot;
+    if (inst.track !== 'pb' || itemIdOf(inst) !== itemId || inst.id.includes('~') || inst.originalDate < from || (inst.exerciseId === exerciseId && inst.slotId === wantSlot) || !instanceUntouched(db, inst)) continue;
+    let r = retarget(db, inst, exerciseId, Object.values(db.plannedSets).filter((s) => s.instanceId === inst.id), wantSlot);
+    if (!slotOverride && r.inst.fromSlotId) { const { fromSlotId: _f, ...rest } = r.inst; void _f; r = { ...r, inst: rest }; }
     instances.push(r.inst); plannedSets.push(...r.sets);
   }
   return {
-    settings: { itemAssignments: { ...db.settings.itemAssignments, [itemId]: { itemId, slotId: '', exerciseId, since: ctx.now } } },
+    settings: { itemAssignments: { ...db.settings.itemAssignments, [itemId]: { itemId, slotId: slotOverride, exerciseId, since: ctx.now } } },
     put: { instances, plannedSets },
   };
 };
@@ -108,22 +121,24 @@ export const assignItem = (db: Db, itemId: string, exerciseId: string, ctx: Ctx,
  * 오늘 처방 하나의 운동만 바꾸기. 완료한 세트가 있으면 그 기록은 원래 운동에 두고,
  * 남은 세트만 새 운동으로 옮긴다(세트 수·반복·RPE 처방과 달성률 계산은 그대로).
  */
-export const swapInstanceExercise = (db: Db, instanceId: string, exerciseId: string, ctx: Ctx): Patch => {
+export const swapInstanceExercise = (db: Db, instanceId: string, exerciseId: string, ctx: Ctx, slotId?: string): Patch => {
   const inst = db.instances[instanceId];
   if (!inst) fail('처방을 찾을 수 없습니다');
   const ex = db.exercises[exerciseId];
   if (!ex || ex.archived) fail('운동을 찾을 수 없습니다');
-  if (inst.exerciseId === exerciseId) return {};
+  if (slotId && !slotById(db, slotId)) fail('슬롯을 찾을 수 없습니다');
+  if (inst.exerciseId === exerciseId && (!slotId || slotId === inst.slotId)) return {};
   const sets = Object.values(db.plannedSets).filter((s) => s.instanceId === instanceId);
   const open = sets.filter((s) => s.status === 'planned');
   if (!open.length) fail('남은 세트가 없어 운동을 바꿀 수 없습니다');
   if (open.length === sets.length && !Object.values(db.performed).some((p) => p.instanceId === instanceId && !p.deleted)) {
-    const r = retarget(db, inst, exerciseId, sets);
+    const r = retarget(db, inst, exerciseId, sets, slotId);
     return { put: { instances: [r.inst], plannedSets: r.sets } };
   }
   // 나눠서: 남은 세트를 새 처방(같은 슬롯·같은 처방)으로 옮긴다
   const n = Object.keys(db.instances).filter((id) => id.startsWith(`${instanceId}~`)).length + 1;
-  const next: PrescriptionInstance = { ...inst, id: `${instanceId}~${n}`, exerciseId, exerciseName: ex.name, order: inst.order + 1, rev: 1 };
+  const { note: _n, noteAt: _a, ...base } = inst; void _n; void _a;
+  const next: PrescriptionInstance = withSlot({ ...base, id: `${instanceId}~${n}`, exerciseId, exerciseName: ex.name, order: inst.order + 1, rev: 1 }, slotId);
   void ctx;
   return {
     put: {
@@ -187,3 +202,22 @@ export const slotHistory = (db: Db, slotId: string): { date: ISODate; exerciseId
   }
   return [...acc.values()].sort((a, b) => b.date.localeCompare(a.date));
 };
+
+/** 세션 속 운동 메모(어떻게 진행했는지). 빈 값이면 지운다. 기록·진행 판정에는 영향 없음 */
+export const setInstanceNote = (db: Db, instanceId: string, note: string, ctx: Ctx): Patch => {
+  const inst = db.instances[instanceId];
+  if (!inst) fail('처방을 찾을 수 없습니다');
+  const text = note.trim().slice(0, 500);
+  const { note: _n, noteAt: _a, ...rest } = inst; void _n; void _a;
+  const next: PrescriptionInstance = text ? { ...rest, note: text, noteAt: ctx.now, rev: inst.rev + 1 } : { ...rest, rev: inst.rev + 1 };
+  return { put: { instances: [next] } };
+};
+
+/** 운동 하나의 세션별 메모(최근 순) */
+export const exerciseNotes = (db: Db, exerciseId: string): { date: ISODate; instanceId: string; note: string; slotId?: string; fromSlotId?: string }[] =>
+  Object.values(db.instances).filter((i) => i.exerciseId === exerciseId && i.note)
+    .map((i) => ({ date: i.originalDate, instanceId: i.id, note: i.note as string, slotId: i.slotId, fromSlotId: i.fromSlotId }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+/** 슬롯 바꾸기 후보: 카테고리별 모든 슬롯(사용자 슬롯 포함) */
+export const slotChoices = (db: Db) => allSlots(db);

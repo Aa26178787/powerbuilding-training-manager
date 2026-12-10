@@ -35,6 +35,12 @@ export const resolveItemExercise = (db: Db, item: PrescriptionTemplate, days?: P
   return split ? item.exerciseId : sa;
 };
 
+/** 프로그램 항목의 실제 슬롯: 항목 배정에서 다른 슬롯을 골랐으면 그 슬롯 */
+export const resolveItemSlot = (db: Db, item: PrescriptionTemplate): string | undefined => {
+  const a = db.settings.itemAssignments?.[item.id];
+  return a?.slotId && usableEx(db, a.exerciseId) ? a.slotId : item.slotId;
+};
+
 /** 처방 인스턴스를 만든 프로그램 항목 id(예전 인스턴스는 id에서 읽는다) */
 export const itemIdOf = (inst: { id: string; itemId?: string }): string => inst.itemId ?? inst.id.split(':')[2]?.split('~')[0] ?? '';
 
@@ -45,10 +51,11 @@ const buildDay = (db: Db, v: ProgramVersion, day: ProgramDayTemplate, date: ISOD
   day.items.forEach((item: PrescriptionTemplate, idx) => {
     // 슬롯 처방이면 지금 슬롯에 배정된 운동으로 만든다(처방 세트·반복·RPE는 그대로)
     const exerciseId = resolveItemExercise(db, item, v.days);
+    const slotId = resolveItemSlot(db, item);
     const ex = db.exercises[exerciseId];
     const inst: PrescriptionInstance = {
       id: `pb:${date}:${item.id}`, workoutId: workout.id, track: 'pb', exerciseId,
-      exerciseName: ex?.name ?? exerciseId, ...(item.slotId ? { slotId: item.slotId } : {}), itemId: item.id, order: idx * 10, model: item.model, groups: structuredClone(item.groups),
+      exerciseName: ex?.name ?? exerciseId, ...(slotId ? { slotId } : {}), ...(slotId && item.slotId && slotId !== item.slotId ? { fromSlotId: item.slotId } : {}), itemId: item.id, order: idx * 10, model: item.model, groups: structuredClone(item.groups),
       required: item.required, dpCriterion: item.dpCriterion, ...(item.practice ? { practice: true } : {}), originalDate: date, rev: 1,
     };
     instances.push(inst);
@@ -87,7 +94,9 @@ export const dropUntouchedFuture = (db: Db, fromWeek: ISODate): Patch => {
   for (const w of Object.values(db.workouts)) {
     if (w.track !== 'pb' || w.originalDate < fromWeek || w.closedAs) continue;
     const sets = Object.values(db.plannedSets).filter((s) => s.workoutId === w.id);
-    const untouched = sets.every((s) => s.status === 'planned' && s.plannedDate === s.originalDate && s.inOriginalPlan);
+    // 메모를 남긴 세션도 사용자가 손댄 것으로 본다(프로그램 변경으로 지워지지 않게)
+    const untouched = sets.every((s) => s.status === 'planned' && s.plannedDate === s.originalDate && s.inOriginalPlan)
+      && !Object.values(db.instances).some((i) => i.workoutId === w.id && i.note);
     if (!untouched) continue;
     del.workouts.push(w.id);
     del.plannedSets.push(...sets.map((s) => s.id));

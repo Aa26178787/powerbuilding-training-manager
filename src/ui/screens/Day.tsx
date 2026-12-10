@@ -15,9 +15,9 @@ import {
   setNextLoad, setSessionBodyweight, skipSets, startSession, unskipSet,
 } from '../../application/session';
 import { addPlannedSets, commitChange, previewChange, reorderInstance } from '../../application/schedule';
-import { assignItem, duplicateWarnings, slotOptions, swapInstanceExercise } from '../../application/slots';
+import { assignItem, duplicateWarnings, setInstanceNote, slotOptions, swapInstanceExercise } from '../../application/slots';
 import { itemIdOf } from '../../application/plan';
-import { EQUIPMENT_NAMES, plateUnitSetup, slotById } from '../../domain/slots';
+import { allSlots, CATEGORIES, EQUIPMENT_NAMES, plateUnitSetup, slotById } from '../../domain/slots';
 import { armDayList, assignArmDay, fillArmMissing, videoCategoryFor } from '../../application/arm';
 import { DeloadCard } from '../DeloadCard';
 import { ensureWeeksFor, haptic, run, toast, todayStr, useApp } from '../store';
@@ -104,7 +104,7 @@ const QualityPicker = ({ value, onChange, disabled }: { value: SetQuality | null
     <div role="radiogroup" aria-label="수행 품질" className="grid grid-cols-3 gap-1.5">
       {(['clean', 'limit', 'breakdown'] as const).map((q) => (
         <button key={q} type="button" role="radio" aria-checked={value === q} disabled={disabled} onClick={() => onChange(value === q ? null : q)}
-          className={cx('press h-10 rounded-lg border text-[13px] font-semibold', value === q ? (q === 'breakdown' ? 'border-p25 bg-p25/20' : 'border-chalk bg-chalk text-iron') : 'border-rail text-dust')}>{QUALITY_KO[q]}</button>
+          className={cx('press h-11 rounded-lg border text-[13px] font-semibold', value === q ? (q === 'breakdown' ? 'border-p25 bg-p25/20' : 'border-chalk bg-chalk text-iron') : 'border-rail text-dust')}>{QUALITY_KO[q]}</button>
       ))}
     </div>
     {value && value !== 'unrated' && <p className="mt-1 text-[11px] text-dust">{QUALITY_HELP[value]}</p>}
@@ -726,7 +726,7 @@ const ArmOneRmForm = ({ db, exerciseId, disabled }: { db: Db; exerciseId: string
   );
 };
 
-const CardMenu = ({ db, g, date, disabled, isFirst, isLast, onEdit, onClose }: { db: Db; g: DayGroupView; date: ISODate; disabled: boolean; isFirst: boolean; isLast: boolean; onEdit: (t: EditTarget) => void; onClose: () => void }) => {
+const CardMenu = ({ db, g, date, disabled, isFirst, isLast, onEdit, onNote, onClose }: { db: Db; g: DayGroupView; date: ISODate; disabled: boolean; isFirst: boolean; isLast: boolean; onEdit: (t: EditTarget) => void; onNote: () => void; onClose: () => void }) => {
   const active = g.sets.find((s) => s.status === 'planned');
   const arm = g.instance.arm;
   const videoCat = arm && db.arm ? videoCategoryFor(db.arm, g.instance.exerciseName) : null;
@@ -745,6 +745,7 @@ const CardMenu = ({ db, g, date, disabled, isFirst, isLast, onEdit, onClose }: {
         {g.sets.length > 0 && <Btn disabled={disabled} onClick={async () => { const r = await run((d, ctx) => addPlannedSets(d, g.instance.id, 1, date, ctx)); if (r.ok) toast('1세트를 추가했습니다(조정 계획에만 반영)'); }}>세트 추가</Btn>}
         <Btn disabled={disabled || !active} onClick={reduceOne}>세트 줄이기</Btn>
         <Btn className="col-span-2" disabled={disabled} onClick={() => { onClose(); onEdit({ group: g, date }); }}>계획 외 세트 기록</Btn>
+        {!arm && <Btn className="col-span-2" disabled={disabled} onClick={() => { onClose(); onNote(); }}>{g.instance.note ? '메모 수정' : '메모 남기기'}</Btn>}
       </div>
       {!arm && g.exercise.role !== 'comp' && <EquipmentForm db={db} exerciseId={g.exercise.id} disabled={disabled} />}
       {arm && arm.percent1rm != null && <ArmOneRmForm db={db} exerciseId={g.exercise.id} disabled={disabled} />}
@@ -759,33 +760,70 @@ const CardMenu = ({ db, g, date, disabled, isFirst, isLast, onEdit, onClose }: {
   );
 };
 
+/** 세션 속 운동 메모: 어떻게 진행했는지(대체 이유, 그립, 세팅, 컨디션 등) */
+const NoteSheet = ({ g, disabled, onClose }: { g: DayGroupView; disabled: boolean; onClose: () => void }) => {
+  const [text, setText] = useState(g.instance.note ?? '');
+  const save = async (v: string) => {
+    const r = await run((d, ctx) => setInstanceNote(d, g.instance.id, v, ctx));
+    if (r.ok) { toast(v.trim() ? '메모를 저장했습니다' : '메모를 지웠습니다'); onClose(); }
+  };
+  const QUICK = ['다른 운동으로 대체', '그립 변경', '기구 세팅 변경', '통증으로 조정', '컨디션 저하', '휴식 짧게'];
+  return (
+    <Sheet title={`${g.exercise.name} 메모`} onClose={onClose} footer={
+      <div className="flex gap-2">
+        {g.instance.note && <Btn kind="danger" disabled={disabled} onClick={() => void save('')}>지우기</Btn>}
+        <Btn kind="primary" className="flex-1" disabled={disabled || text.trim() === (g.instance.note ?? '')} onClick={() => void save(text)}>저장</Btn>
+      </div>}>
+      <textarea className="field min-h-28 w-full py-2 leading-[1.5]" maxLength={500} value={text} onChange={(e) => setText(e.target.value)} aria-label="운동 메모"
+        placeholder="예: 랫풀다운으로 대체, 넓은 그립. 3세트째 반복이 떨어져 2.5kg 낮춤" />
+      <div className="mt-2 flex flex-wrap gap-1.5">{QUICK.map((q) => <Chip key={q} onClick={() => setText(text ? `${text}${/[.,]$/.test(text) ? ' ' : ', '}${q}` : q)}>{q}</Chip>)}</div>
+      <p className="mt-2 text-[12px] leading-[1.45] text-dust">메모는 이 날짜의 이 운동에 붙고 운동 기록 화면에도 보입니다. 중량 계산이나 진행 판정에는 쓰지 않습니다.</p>
+    </Sheet>
+  );
+};
+
 /** 슬롯 운동 바꾸기: 세트·반복·RPE 처방은 그대로, 운동별 중량·진행은 따로 */
 const SwapSheet = ({ db, g, date, onClose }: { db: Db; g: DayGroupView; date: ISODate; onClose: () => void }) => {
-  const slotId = g.instance.slotId as string;
+  const curSlot = g.instance.slotId as string;
+  // 같은 슬롯 말고 다른 부위·패턴 슬롯 운동으로도 바꿀 수 있다(예: Horizontal Pull 자리에 Vertical Pull)
+  const [slotId, setSlotId] = useState(curSlot);
   const slot = slotById(db, slotId);
+  const origin = slotById(db, g.instance.fromSlotId ?? curSlot);
   const [pick, setPick] = useState<string | null>(null);
   const [forward, setForward] = useState(true);
   const started = g.sets.some((s) => s.status !== 'planned');
   const opts = slotOptions(db, slotId);
+  const slots = allSlots(db);
+  const changed = slotId !== curSlot;
   const fav = new Set(db.settings.favorites ?? []);
   const warn = pick ? duplicateWarnings(db, pick, date) : [];
   const apply = async () => {
     if (!pick) return;
-    const a = await run((d, ctx) => swapInstanceExercise(d, g.instance.id, pick, ctx));
+    const a = await run((d, ctx) => swapInstanceExercise(d, g.instance.id, pick, ctx, slotId));
     if (!a.ok) return;
-    if (forward) { const b = await run((d, ctx) => assignItem(d, itemIdOf(g.instance), pick, ctx, { fromDate: addDays(date, 1) })); if (!b.ok) return; }
-    toast(`${db.exercises[pick].name}(으)로 바꿨습니다${started ? '. 끝낸 세트는 원래 운동 기록으로 남습니다' : ''}`);
+    if (forward) { const b = await run((d, ctx) => assignItem(d, itemIdOf(g.instance), pick, ctx, { fromDate: addDays(date, 1), slotId })); if (!b.ok) return; }
+    toast(`${db.exercises[pick].name}(으)로 바꿨습니다${changed ? `(${slot?.name}로 집계)` : ''}${started ? '. 끝낸 세트는 원래 운동 기록으로 남습니다' : ''}`);
     onClose();
   };
   return (
-    <Sheet title={`${slot?.name ?? '슬롯'} 운동 바꾸기`} onClose={onClose} footer={
+    <Sheet title="운동 바꾸기" onClose={onClose} footer={
       <div className="space-y-2">
         {warn.map((w) => <p key={w} className="text-[12.5px] leading-[1.45] text-p25">{w}</p>)}
         <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5 accent-[var(--color-p15)]" checked={forward} onChange={(e) => setForward(e.target.checked)} />앞으로도 이 요일 처방은 이 운동으로</label>
         <Btn kind="primary" className="w-full" disabled={!pick} onClick={apply}>{pick ? `${db.exercises[pick].name}(으)로 바꾸기` : '운동을 고르세요'}</Btn>
       </div>
     }>
-      <p className="text-[12.5px] leading-[1.45] text-dust">처방({prescriptionText(g)})은 그대로입니다. 중량과 진행은 운동마다 따로 기록되며, 머신끼리 중량을 환산하지 않습니다.{started ? ' 끝낸 세트는 지금 운동 기록으로 남고 남은 세트만 바뀝니다.' : ''}</p>
+      <label className="block text-[12px] text-dust">부위·패턴(슬롯)
+        <select className="field mt-1 w-full" value={slotId} onChange={(e) => { setSlotId(e.target.value); setPick(null); }} aria-label="슬롯 선택">
+          {CATEGORIES.map((c) => {
+            const list = slots.filter((x) => x.categoryId === c.id);
+            return list.length ? <optgroup key={c.id} label={c.name}>{list.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === curSlot ? ' (지금)' : x.id === g.instance.fromSlotId ? ' (원래)' : ''}</option>)}</optgroup> : null;
+          })}
+        </select>
+      </label>
+      {changed && <p className="mt-1.5 text-[12.5px] leading-[1.45] text-chalk/85">이 처방을 {origin?.name ?? '원래 슬롯'} 대신 {slot?.name}(으)로 바꿉니다. 슬롯 달성률·패턴 분석도 {slot?.name}(으)로 집계됩니다.</p>}
+      <p className="mt-1.5 text-[12.5px] leading-[1.45] text-dust">처방({prescriptionText(g)})은 그대로입니다. 중량과 진행은 운동마다 따로 기록되며, 머신끼리 중량을 환산하지 않습니다.{started ? ' 끝낸 세트는 지금 운동 기록으로 남고 남은 세트만 바뀝니다.' : ''}</p>
+      {opts.length === 0 && <p className="mt-2 text-[12.5px] text-dust">이 슬롯에 등록된 운동이 없습니다. 라이브러리에서 운동을 추가하고 슬롯을 지정하세요.</p>}
       <ul className="mt-2 divide-y divide-rail rounded-lg bg-deck">
         {opts.map((e) => {
           const last = summarize(lastSessionSets(db, e.id, date).filter((p) => p.plannedSetId !== null), unitOfEx(e, db.settings));
@@ -823,11 +861,13 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
   const role = ROLE[g.exercise.role] ?? ROLE.accessory;
   const eu = unitOfEx(g.exercise, db.settings);
   const prevSummary = !focused && !started ? summarize(lastSessionSets(db, g.exercise.id, date, arm ? armVariantKey(db, g.instance.id) : undefined).filter((p) => p.plannedSetId !== null), eu) : '';
-  const hasTags = !!(g.instance.practice || isQualityMode(effortModeOf(g.exercise)) || g.instance.deload || g.movedFrom || arm?.rom || (arm?.execution.length ?? 0) > 0 || arm?.loadNote || (arm && arm.sourceMissing.includes('intensity')) || arm?.userFilled);
+  const hasTags = !!(g.instance.fromSlotId || g.instance.practice || isQualityMode(effortModeOf(g.exercise)) || g.instance.deload || g.movedFrom || arm?.rom || (arm?.execution.length ?? 0) > 0 || arm?.loadNote || (arm && arm.sourceMissing.includes('intensity')) || arm?.userFilled);
   const showBody = g.sets.length > 0 && (focused || (started && !finished) || (finished && expand));
   const nextLine = finished && dec && dec.instanceId === g.instance.id && !arm ? `다음 세션 ${fmtW(st.nextLoad, eu)}. ${localizeKg(dec.reason, eu)}` : '';
   const slot = !arm ? slotById(db, g.instance.slotId) : undefined;
   const [swap, setSwap] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const fromSlot = !arm && g.instance.fromSlotId ? slotById(db, g.instance.fromSlotId) : undefined;
   const onHeader = focused ? undefined : finished ? () => setExpand(!expand) : onFocus;
 
   return (
@@ -856,14 +896,23 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
         <span className={cx('num-d shrink-0 leading-6 tabular-nums', focused ? 'text-[22px]' : 'text-[17px] text-dust', finished && 'text-chalk')}>{doneCount}<span className="text-knurl">/{g.sets.length}</span></span>
         <button type="button" className="press -mt-2.5 -mr-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-dust" onClick={() => setMenu(true)} aria-label={`${g.instance.exerciseName} 메뉴`}><Ellipsis size={20} aria-hidden /></button>
       </div>
-      {focused && slot && g.sets.some((s) => s.status === 'planned') && (
-        <div className="mt-2"><Chip disabled={disabled} onClick={() => setSwap(true)}>운동 변경</Chip></div>
+      {focused && !arm && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {slot && g.sets.some((s) => s.status === 'planned') && <Chip disabled={disabled} onClick={() => setSwap(true)}>운동 변경</Chip>}
+          <Chip disabled={disabled} onClick={() => setNoteOpen(true)}>{g.instance.note ? '메모 수정' : '메모'}</Chip>
+        </div>
+      )}
+      {g.instance.note && (
+        <button type="button" onClick={() => setNoteOpen(true)} disabled={disabled} className={cx('mt-1.5 block w-full text-left text-[12.5px] leading-[1.45] text-chalk/80', !focused && 'pl-8')}>
+          <span className="text-dust">메모 </span>{focused ? g.instance.note : <span className="line-clamp-1">{g.instance.note}</span>}
+        </button>
       )}
       {focused && g.exercise.pause && <div className="mt-2 text-[12.5px] text-dust">정지: {g.exercise.pause.position}, {g.exercise.pause.seconds}초</div>}
       {nextLine && !focused && <div className={cx('mt-1 truncate text-[12px] text-dust', 'pl-8')}>{nextLine}</div>}
       {focused && hasTags && (
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           {g.movedFrom && <Tag>{fmtDateKo(g.movedFrom)}에서 옮김</Tag>}
+          {fromSlot && slot && <Tag>{fromSlot.name} 대신 {slot.name}</Tag>}
           {g.instance.deload && <Tag>디로드</Tag>}
           {g.instance.practice && <Tag>기술 연습, 진행 판정 없음</Tag>}
           {!arm && isQualityMode(effortModeOf(g.exercise)) && <Tag>{EFFORT_MODE_KO[effortModeOf(g.exercise)]}</Tag>}
@@ -901,7 +950,8 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
         </Reveal>
       )}
       {swap && slot && <SwapSheet db={db} g={g} date={date} onClose={() => setSwap(false)} />}
-      {menu && <CardMenu db={db} g={g} date={date} disabled={disabled} isFirst={isFirst} isLast={isLast} onEdit={onEdit} onClose={() => setMenu(false)} />}
+      {noteOpen && <NoteSheet g={g} disabled={disabled} onClose={() => setNoteOpen(false)} />}
+      {menu && <CardMenu db={db} g={g} date={date} disabled={disabled} isFirst={isFirst} isLast={isLast} onEdit={onEdit} onNote={() => setNoteOpen(true)} onClose={() => setMenu(false)} />}
     </section>
   );
 };

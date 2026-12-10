@@ -6,7 +6,7 @@ import { conservativeE1RM, validateSetInput } from '../../engine/e1rm';
 import { deletePerformedSet, editPerformedSet, restorePerformedSet, setNextLoad } from '../../application/session';
 import { slotHistory } from '../../application/slots';
 import { localizeKg, parseWeight, unitOfEx, weightInput } from '../../domain/units';
-import { allSlots } from '../../domain/slots';
+import { allSlots, slotById } from '../../domain/slots';
 import { run, toast, useApp } from '../store';
 import { Badge, Btn, cx, Empty, fmtW, incDisp, U, fmtKg, RpePicker, SectionTitle, Sheet, Stepper } from '../components';
 
@@ -89,6 +89,12 @@ export const HistoryScreen = () => {
             {[...byDate.entries()].map(([date, sets]) => (
               <li key={date} className="rounded-xl bg-steel p-3">
                 <div className="num mb-1 text-sm font-bold">{fmtDateKo(date)} <span className="font-normal text-dust">{date.slice(0, 4)}</span></div>
+                {[...new Set(sets.map((p) => p.instanceId).filter((x): x is string => !!x))].map((iid) => db.instances[iid]).filter((i) => i && (i.note || i.fromSlotId)).map((i) => (
+                  <div key={i.id} className="mb-1 text-[12.5px] leading-[1.45]">
+                    {i.fromSlotId && <span className="text-dust">{slotById(db, i.fromSlotId)?.name ?? '원래 슬롯'} 대신 {slotById(db, i.slotId)?.name ?? ''}{i.note ? '. ' : ''}</span>}
+                    {i.note && <span className="text-chalk/85"><span className="text-dust">메모 </span>{i.note}</span>}
+                  </div>
+                ))}
                 <ul className="space-y-0.5">
                   {[...sets].reverse().map((p) => (
                     <li key={p.id} className="num flex min-h-11 items-center justify-between gap-2 text-sm">

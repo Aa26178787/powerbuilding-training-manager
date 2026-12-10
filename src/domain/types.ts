@@ -179,6 +179,11 @@ export interface PrescriptionInstance {
   dpCriterion?: 'all_sets' | 'last_set';
   /** 기술 연습 처방 */
   practice?: boolean;
+  /** 다른 부위·패턴 슬롯으로 바꾼 경우 원래 프로그램 슬롯 */
+  fromSlotId?: string;
+  /** 이 세션에서 이 운동을 어떻게 했는지 사용자 메모 */
+  note?: string;
+  noteAt?: ISODateTime;
   originalDate: ISODate;
   arm?: ArmInstanceInfo;
   rev: number;
