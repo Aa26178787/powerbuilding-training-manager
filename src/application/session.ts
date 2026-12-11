@@ -81,7 +81,7 @@ export const recordSet = (db: Db, i: RecordInput, ctx: Ctx): Patch => {
   if (planned) {
     if (planned.status !== 'planned') fail('이미 처리된 세트입니다(중복 기록 차단)');
     const prior = livePerformed(db, (p) => p.plannedSetId === planned.id);
-    if (planned.track === 'arm' && db.settings.armSideMode === 'separate' && side && side !== 'both') {
+    if (planned.track === 'arm' && armSeparate(db, planned.instanceId) && side && side !== 'both') {
       if (prior.some((p) => p.side === side)) fail(`이 세트의 ${side === 'L' ? '왼팔' : '오른팔'} 기록이 이미 있습니다`);
       const both = new Set([...prior.map((p) => p.side), side]);
       if (both.has('L') && both.has('R')) nextPlanned = { ...planned, status: 'done', rev: planned.rev + 1 };
@@ -140,6 +140,10 @@ export const recordSet = (db: Db, i: RecordInput, ctx: Ctx): Patch => {
   return patch;
 };
 
+/** ARM 좌·우 따로 기록하는지: 설정이 '따로'이고 양손 동시 종목(컬 등)이 아닐 때 */
+export const armSeparate = (db: Db, instanceId: string): boolean =>
+  db.settings.armSideMode === 'separate' && !db.instances[instanceId]?.arm?.bilateral;
+
 export interface ArmRowInput { plannedSetId: string; date: ISODate; left: number | null | undefined; right: number | null | undefined; reps?: number; seconds?: number; rpe?: number }
 
 /**
@@ -153,7 +157,7 @@ export const recordArmRow = (db: Db, i: ArmRowInput, ctx: Ctx): Patch => {
   const base = { plannedSetId: planned.id, exerciseId: planned.exerciseId, date: i.date, reps: i.reps, seconds: i.seconds, rpe: i.rpe };
   const done = livePerformed(db, (p) => p.plannedSetId === planned.id).map((p) => p.side);
   const sides: { side: Side; weight: number | null }[] = [];
-  if (db.settings.armSideMode === 'both') sides.push({ side: 'both', weight: i.left ?? i.right ?? null });
+  if (!armSeparate(db, planned.instanceId)) sides.push({ side: 'both', weight: i.left ?? i.right ?? null });
   else if (i.left === undefined && i.right === undefined) fail('기록할 팔이 없습니다');
   else if (i.left === null && i.right === null && !done.length) sides.push({ side: 'both', weight: null });
   else {

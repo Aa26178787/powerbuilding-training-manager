@@ -9,6 +9,7 @@ import { addDays, addMonths, fmtDateKo, monthEnd, monthStart, weekStart, datesBe
 import { dayView, periodAchievement } from '../../application/selectors';
 import { activeSession } from '../../application/session';
 import { armDayList } from '../../application/arm';
+import { waveOf } from '../../application/armRoutine';
 import { fatigueReport } from '../../application/analysis';
 import { ensureWeeksFor, todayStr, useApp } from '../store';
 import { Badge, Btn, Chip, cx, fmtKg, Reveal, Sheet } from '../components';
@@ -180,9 +181,14 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
       <section aria-label="ARM" className="border-b border-rail py-4">
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="text-[15px] font-bold">ARM</h2>
-          {db.arm ? <Chip onClick={() => go('arm')}>배정 보기</Chip> : <Chip onClick={() => go('arm')}>JSON 가져오기</Chip>}
+          {db.settings.armRoutine?.active ? <Chip onClick={() => go('arm')}>루틴 보기</Chip> : db.arm ? <Chip onClick={() => go('arm')}>배정 보기</Chip> : <Chip onClick={() => go('arm')}>JSON 가져오기</Chip>}
         </div>
-        {db.arm ? (
+        {db.settings.armRoutine?.active ? (
+          <dl className="mt-2 space-y-1 text-[13px]">
+            <div className="flex items-baseline justify-between gap-2"><dt className="text-dust">팔씨름 루틴</dt><dd>{today < db.settings.armRoutine.start ? `${fmtDateKo(db.settings.armRoutine.start)} 시작` : (() => { const w = waveOf(db.settings.armRoutine.start, today); return `${w.cycle}번째 파동 ${w.wave}주`; })()}</dd></div>
+            <div className="flex items-baseline justify-between gap-2"><dt className="text-dust">{mode === 'week' ? '이번 주' : '이번 달'} 세트</dt><dd className="num-d text-[16px]">{a.arm.original.total ? `${a.arm.original.done}/${a.arm.original.total}` : '예정 없음'}</dd></div>
+          </dl>
+        ) : db.arm ? (
           <dl className="mt-2 space-y-1 text-[13px]">
             <div className="flex items-baseline justify-between gap-2"><dt className="text-dust">다음 배정</dt><dd>{nextArm ? `${nextArm.block} W${nextArm.week} D${nextArm.day}` : '전체 완료'}</dd></div>
             <div className="flex items-baseline justify-between gap-2"><dt className="text-dust">{mode === 'week' ? '이번 주' : '이번 달'} 세트</dt><dd className="num-d text-[16px]">{a.arm.original.total ? `${a.arm.original.done}/${a.arm.original.total}` : '배정 없음'}</dd></div>

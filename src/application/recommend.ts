@@ -137,6 +137,7 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
     const a = inst.arm;
     const load = a ? armPercentLoad({ percent1rm: a.percent1rm, oneRm: db.settings.armOneRm?.[ex.id], increment: stepOf(db, ex), sourceMissing: a.sourceMissing, verified: !a.userFilled }) : null;
     if (load !== null && a) return { load, kind: 'arm_percent', method: 'arm_percent', confidence: 'estimate', basis: { targetReps: set.reps ?? 0, targetRpe: set.targetRpe ?? 0 }, message: `PDF ${a.percent1rm}% × 기준 1RM ${db.settings.armOneRm?.[ex.id]}kg` };
+    if (a?.routine) return { load: null, kind: 'none', message: '팔씨름 루틴은 팔별 추정 1RM으로 카드에서 계산합니다' };
     return { load: null, kind: 'none', message: 'ARM은 PDF 처방과 같은 조건의 지난 기록을 보고 정합니다. %1RM 처방은 기준 1RM을 등록하면 계산합니다' };
   }
   const st = db.exStates[ex.id];

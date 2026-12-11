@@ -9,6 +9,7 @@ import { workoutStatuses } from '../../application/selectors';
 import { ArmImportResult, parseArmJson } from '../../data-import/armImport';
 import { ask, ensureWeeksFor, run, toast, todayStr, useApp } from '../store';
 import { Badge, Btn, cx, Empty, Row, SectionTitle, Sheet } from '../components';
+import { ArmRoutinePanel } from '../ArmRoutinePanel';
 
 const volText = (p: ArmPrescription) => (p.sets === null || (p.reps === null && p.duration_seconds === null) ? '세트·반복 누락' : `${p.duration_seconds !== null ? `${p.duration_seconds}초` : `${p.reps}회`} × ${p.sets}세트`);
 const intText = (p: ArmPrescription) => [p.percent_1rm !== null ? `${p.percent_1rm}%` : '', p.rpe_range ? `RPE ${p.rpe_range[0]}~${p.rpe_range[1]}` : p.rpe !== null ? `RPE ${p.rpe}` : ''].filter(Boolean).join(' ') || 'RPE 누락';
@@ -91,7 +92,9 @@ export const ArmScreen = ({ go }: { go: (tab: string, date?: ISODate) => void })
     return (
       <div>
         <header><h1 className="text-lg font-extrabold">ARM</h1></header>
-        <div className="mt-3"><Importer hasData={false} /></div>
+        <ArmRoutinePanel db={db} today={today} />
+        <SectionTitle>ARM SYSTEM</SectionTitle>
+        <div><Importer hasData={false} /></div>
       </div>
     );
   }
@@ -135,6 +138,8 @@ export const ArmScreen = ({ go }: { go: (tab: string, date?: ISODate) => void })
   return (
     <div>
       <header><h1 className="text-lg font-extrabold">ARM</h1><p className="num mt-0.5 text-[13px] text-dust">{arm.blockOrder.join(' → ')}</p><p className="num text-[13px] text-dust">전체 {days.length}일 중 {db.settings.armCursor}일 배정</p></header>
+      <ArmRoutinePanel db={db} today={today} />
+      {db.settings.armRoutine?.active && <p className="mt-3 rounded-xl border border-rail p-3 text-xs leading-[1.5] text-dust">아래는 ARM SYSTEM입니다. 팔씨름 루틴이 켜져 있는 날에는 ARM SYSTEM Day를 따로 배정하지 않아도 됩니다. 진행 위치는 그대로 보존됩니다.</p>}
 
       <SectionTitle>다음 Day 배정</SectionTitle>
       <div className="rounded-xl bg-steel p-3">

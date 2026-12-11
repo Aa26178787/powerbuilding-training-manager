@@ -12,6 +12,7 @@ import { exerciseTrend, fatigueReport, muscleVolume, weeklyAchievementTrend } fr
 import { run, toast, todayStr, useApp } from '../store';
 import { Btn, Chip, cx, Empty, Row, SectionTitle, Sheet, U } from '../components';
 import { LineChart, StackedBars } from '../charts';
+import { armRoutineTrends } from '../../application/armRoutine';
 import { BACKOFF_LIFTS, backoffSummary, profileEvidence } from '../../application/backoffAnalysis';
 import type { ModelMetrics } from '../../engine/backoffPolicy';
 import { accessorySummary } from '../../application/accessoryAnalysis';
@@ -156,6 +157,7 @@ export const AnalysisScreen = () => {
 
       <BackoffAnalysis />
       <AccessoryAnalysis />
+      <ArmRoutineAnalysis />
 
       <SectionTitle>주간 달성률 추이</SectionTitle>
       <div className="rounded-xl bg-steel p-3">
@@ -256,6 +258,37 @@ const BackoffAnalysis = () => {
         ))}
       </ul>
       <p className="mt-1 text-xs text-dust">자기평가는 설정에서 바꿉니다. 둘 다 중량 계산에는 쓰지 않습니다.</p>
+    </>
+  );
+};
+
+/** 팔씨름 루틴 추적 4종목: 팔별 추정 1RM 추세 */
+const ArmRoutineAnalysis = () => {
+  const { db } = useApp();
+  const [i, setI] = useState(0);
+  if (!db?.settings.armRoutine) return null;
+  const trends = armRoutineTrends(db);
+  const t = trends[i] ?? trends[0];
+  const eu = unitOfEx(db.exercises[t.exerciseId], db.settings);
+  const hasSides = t.points.some((p) => p.L !== null || p.R !== null);
+  const last = t.points[t.points.length - 1];
+  const first = t.points[0];
+  const delta = (k: 'L' | 'R' | 'both') => (first && last && first[k] !== null && last[k] !== null && first !== last ? `${(last[k] as number) - (first[k] as number) >= 0 ? '+' : ''}${dispNum((last[k] as number) - (first[k] as number), eu)}${U(eu)}` : '—');
+  return (
+    <>
+      <SectionTitle>팔씨름 성장</SectionTitle>
+      <div className="flex flex-wrap gap-1.5">{trends.map((x, n) => <Chip key={x.ability} aria-pressed={n === i} className={cx(n === i && "border border-p15 bg-p15/15")} onClick={() => setI(n)}>{x.ability}</Chip>)}</div>
+      <div className="mt-2 rounded-xl bg-steel p-3">
+        <div className="text-sm font-bold">{t.name} · {t.rom}</div>
+        {t.points.length === 0 ? <p className="mt-1 text-xs text-dust">기록에 RPE를 넣으면 세션마다 추정 1RM을 계산해 보여 줍니다.</p> : (
+          <>
+            <LineChart title={`${t.ability} 추정 1RM`} unit={U(eu)} labels={t.points.map((p) => md(p.date))} series={hasSides
+              ? [{ name: '왼팔', color: 'c1', values: t.points.map((p) => (p.L === null ? null : dispNum(p.L, eu))) }, { name: '오른팔', color: 'c2', values: t.points.map((p) => (p.R === null ? null : dispNum(p.R, eu))) }]
+              : [{ name: '추정 1RM', color: 'c1', values: t.points.map((p) => (p.both === null ? null : dispNum(p.both, eu))) }]} />
+            <p className="num mt-1 text-xs text-dust">첫 기록 대비 {hasSides ? `왼 ${delta('L')}, 오 ${delta('R')}` : delta('both')}. 세션 최고 세트의 보수적 RTS 추정값입니다.</p>
+          </>
+        )}
+      </div>
     </>
   );
 };

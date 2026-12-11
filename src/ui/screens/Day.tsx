@@ -11,7 +11,7 @@ import { calibrateInitialLoad, CONFIDENCE_KO, LOAD_UNIT_KO, METHOD_KO } from '..
 import { dayView, DayGroupView } from '../../application/selectors';
 import { armVariantKey, bodyweightFor, lastSessionSets, modeOf, stepOf, suggestForSet, Suggestion } from '../../application/recommend';
 import {
-  activeSession, chooseOverload, deletePerformedSet, setEquipment, editPerformedSet, endSession, markSetDone, recordArmRow, recordSet, SessionReport,
+  activeSession, armSeparate, chooseOverload, deletePerformedSet, setEquipment, editPerformedSet, endSession, markSetDone, recordArmRow, recordSet, SessionReport,
   setNextLoad, setSessionBodyweight, skipSets, startSession, unskipSet,
 } from '../../application/session';
 import { addPlannedSets, commitChange, previewChange, reorderInstance } from '../../application/schedule';
@@ -19,6 +19,8 @@ import { assignItem, duplicateWarnings, setInstanceNote, slotOptions, swapInstan
 import { itemIdOf } from '../../application/plan';
 import { allSlots, CATEGORIES, EQUIPMENT_NAMES, plateUnitSetup, slotById } from '../../domain/slots';
 import { armDayList, assignArmDay, fillArmMissing, videoCategoryFor } from '../../application/arm';
+import { armRoutineAdvice, routineActiveOn } from '../../application/armRoutine';
+import { armRoutineItem, armRoutineRest } from '../../domain/armRoutine';
 import { DeloadCard } from '../DeloadCard';
 import { ensureWeeksFor, haptic, run, toast, todayStr, useApp } from '../store';
 import { Badge, Btn, Chip, cx, fmtKg, fmtW, incDisp, PLATE_COLOR, plateKey, Reveal, RpePicker, Sheet, Stepper, U } from '../components';
@@ -592,13 +594,27 @@ const rpeCaption = (g: DayGroupView, s: PlannedSet, qMode: boolean): string => {
 const ArmTable = ({ db, g, date, focused, disabled, onEdit }: {
   db: Db; g: DayGroupView; date: ISODate; focused: boolean; disabled: boolean; onEdit: (t: EditTarget) => void;
 }) => {
-  const separate = db.settings.armSideMode === 'separate';
+  const separate = armSeparate(db, g.instance.id);
   const eu = unitOfEx(g.exercise, db.settings);
   const history = lastSessionSets(db, g.exercise.id, date, armVariantKey(db, g.instance.id));
-  const prevW = (side: Side) => history.find((p) => p.side === side || p.side === 'both')?.weight;
   const active = g.sets.find((s) => s.status === 'planned');
+  // 팔씨름 루틴: 팔별 추정 1RM × 파동 %로 추천(세트를 기록하면 다시 계산)
+  const routine = g.instance.arm?.routine;
+  const advice = routine && active ? armRoutineAdvice(db, g.instance, active, date) : null;
+  const sugW = (side: Side) => advice?.loads[separate ? side : 'both'];
+  const prevW = (side: Side) => sugW(side) ?? history.find((p) => p.side === side || p.side === 'both')?.weight;
   const [left, setLeft] = useState(weightInput(prevW('L'), eu));
   const [right, setRight] = useState(weightInput(prevW('R'), eu));
+  const adviceKey = advice ? `${active?.id}:${sugW('L')}:${sugW('R')}` : '';
+  const lastKey = useRef(adviceKey);
+  useEffect(() => {
+    if (!advice || lastKey.current === adviceKey) return;
+    lastKey.current = adviceKey;
+    const l = sugW('L'); const r = sugW('R');
+    if (l !== undefined) setLeft(weightInput(l, eu));
+    if (separate && r !== undefined) setRight(weightInput(r, eu));
+  }, [adviceKey]);
+  const needRpe = routine?.kind === 'heavy' || routine?.kind === 'medium';
   // 단위를 바꾸면 입력해 둔 값도 새 단위로 환산
   const prevEu = useRef(eu);
   useEffect(() => {
@@ -606,7 +622,7 @@ const ArmTable = ({ db, g, date, focused, disabled, onEdit }: {
     const from = prevEu.current; prevEu.current = eu;
     setLeft((v) => weightInput(parseWeight(v, from), eu)); setRight((v) => weightInput(parseWeight(v, from), eu));
   }, [eu]);
-  const [reps, setReps] = useState(String(active?.seconds ?? active?.reps ?? ''));
+  const [reps, setReps] = useState(String(active?.seconds ?? active?.reps ?? active?.repMax ?? ''));
   const [rpe, setRpe] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const isStatic = !!g.sets[0]?.seconds;
@@ -648,7 +664,13 @@ const ArmTable = ({ db, g, date, focused, disabled, onEdit }: {
           <div className="flex gap-3">{kgField(separate ? '왼팔' : '중량', left, setLeft)}{separate && kgField('오른팔', right, setRight)}</div>
           <div className="mx-auto mt-2 max-w-[220px]"><BigNumber value={reps} onChange={setReps} onStep={(d) => setReps(String(Math.max(0, (Number(reps) || 0) + d)))} step={1} unit={isStatic ? '초' : '회'} label={`${idx + 1}세트 ${isStatic ? '유지 시간' : '반복수'}`} size="md" disabled={disabled} /></div>
           <div className="mt-3"><RpeCells value={rpe} onChange={setRpe} lo={active.targetRpe} hi={active.targetRpeMax} disabled={disabled} /></div>
-          <p className="mt-1.5 text-[11px] leading-[1.45] text-dust">{separate ? '한쪽만 넣으면 그 팔만, 둘 다 비우면 중량 없이 기록합니다. ' : ''}ARM은 PDF의 RPE를 그대로 따릅니다.</p>
+          {advice && (
+            <div className="mt-2 rounded-lg bg-iron px-3 py-2 text-[12.5px] leading-[1.45]">
+              {Object.keys(advice.loads).length > 0 && <div className="num-d font-semibold">추천 {separate ? `왼 ${advice.loads.L !== undefined ? fmtW(advice.loads.L, eu) : '—'} · 오 ${advice.loads.R !== undefined ? fmtW(advice.loads.R, eu) : '—'}` : fmtW(advice.loads.both as number, eu)}</div>}
+              <div className="text-dust">{advice.message}</div>
+            </div>
+          )}
+          <p className="mt-1.5 text-[11px] leading-[1.45] text-dust">{separate ? '한쪽만 넣으면 그 팔만, 둘 다 비우면 중량 없이 기록합니다. ' : ''}{routine ? (needRpe ? 'RPE를 넣어야 다음 세트와 다음 세션 중량을 계산합니다.' : '양팔·양손 모두 같은 규칙입니다.') : 'ARM은 PDF의 RPE를 그대로 따릅니다.'}</p>
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             <Chip disabled={disabled} onClick={() => void run((d, ctx) => skipSets(d, open.map((x) => x.id), false, '사용자 스킵', ctx))}><SkipForward size={13} aria-hidden />남은 {open.length}세트 건너뛰기</Chip>
             {separate && (g.performed[active.id] ?? []).length === 1 && <Chip disabled={disabled} onClick={() => void run((d, ctx) => markSetDone(d, active.id, ctx))}>한 팔만 하고 완료</Chip>}
@@ -657,7 +679,7 @@ const ArmTable = ({ db, g, date, focused, disabled, onEdit }: {
       )}
       <SetStrip g={g} date={date} activeId={focused ? active?.id : undefined} onEdit={onEdit} labelOf={labelOf} valueOf={(perf) => summarize(perf, eu)} />
       {focused && active && (
-        <ActionBar onClick={complete} disabled={disabled || busy || reps === ''}>
+        <ActionBar onClick={complete} disabled={disabled || busy || reps === '' || (needRpe && rpe === null)}>
           {idx + 1}세트 기록 <span className="num-d text-[19px] font-semibold">{left === '' && right === '' ? '중량 없이' : separate ? `왼 ${left || '-'} 오 ${right || '-'}${U(eu)}` : `${left}${U(eu)}`} × {reps || '?'}{isStatic ? '초' : ''}{rpe !== null ? ` @${rpe}` : ''}</span>
         </ActionBar>
       )}
@@ -751,8 +773,9 @@ const CardMenu = ({ db, g, date, disabled, isFirst, isLast, onEdit, onNote, onCl
       {arm && arm.percent1rm != null && <ArmOneRmForm db={db} exerciseId={g.exercise.id} disabled={disabled} />}
       {arm && (
         <div className="mt-3 space-y-1 text-sm">
-          <div className="text-xs text-dust">PDF {arm.sourcePage}쪽 원문</div>
+          <div className="text-xs text-dust">{arm.routine ? '팔씨름 루틴 처방' : `PDF ${arm.sourcePage}쪽 원문`}</div>
           <div>{arm.sourceText || '—'}</div>
+          {arm.routine && arm.notes.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[13px] text-dust">{arm.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
           {video && <a className="press mt-1 inline-flex h-10 items-center gap-1.5 rounded-lg bg-deck px-3 text-sm font-semibold" href={video.url} target="_blank" rel="noopener noreferrer"><Play size={15} aria-hidden />운동 영상</a>}
         </div>
       )}
@@ -942,6 +965,9 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
         </div>
       )}
       {focused && dec && !arm && dec.notes?.length && dec.instanceId !== g.instance.id ? <p className="mt-2 text-[12px] leading-[1.45] text-dust">지난번: {dec.notes.join(' / ')}</p> : null}
+      {focused && arm?.routine && arm.notes.length > 0 && (
+        <ul className="mt-2 space-y-0.5 text-[12.5px] leading-[1.45] text-dust">{arm.notes.slice(0, 2).map((n) => <li key={n}>· {n}</li>)}</ul>
+      )}
       {arm && g.sets.length === 0 && <ArmFill g={g} />}
       {showBody && (
         <Reveal key={focused ? 'f' : 'r'} className={cx(!focused && 'pl-8')}>
@@ -1040,12 +1066,13 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
   const focusedId = groups.find((g) => g.instance.id === openId && hasOpen(g))?.instance.id ?? groups.find(hasOpen)?.instance.id ?? null;
   const armNext = db.arm ? armDayList(db.arm)[db.settings.armCursor] : undefined;
   const armPrefer = db.settings.armMode === 3 ? db.settings.armWeekdays3 : db.settings.armWeekdays2;
-  const offerArm = !!armNext && date >= today && armPrefer.includes(weekdayOf(date)) && !groups.some((g) => g.instance.track === 'arm');
+  const offerArm = !!armNext && !routineActiveOn(db, date) && date >= today && armPrefer.includes(weekdayOf(date)) && !groups.some((g) => g.instance.track === 'arm');
   // 휴식 권장: 고강도 복합 4분, ARM RPE 9 이상 3분 30초, 그 외 2~2분 30초
   const lastSet = here ? Object.values(db.performed).filter((p) => !p.deleted && p.sessionId === here.id).sort((a, b) => b.performedAt.localeCompare(a.performedAt))[0] : undefined;
   // 운동별 기본 휴식(사용자 지정 가능). ARM은 RPE 9 이상 3분 30초, 그 외 2분 30초
   const lastEx = lastSet ? db.exercises[lastSet.exerciseId] : undefined;
-  const restTarget = !lastSet ? 0 : lastSet.exerciseId.startsWith('arm:') ? ((lastSet.rpe ?? 0) >= 9 ? 210 : 150) : restOf(lastEx);
+  const lastRoutine = lastSet?.instanceId ? armRoutineItem(db.instances[lastSet.instanceId]?.arm?.routine?.key ?? '') : undefined;
+  const restTarget = !lastSet ? 0 : lastRoutine ? armRoutineRest(lastRoutine) : lastSet.exerciseId.startsWith('arm:') ? ((lastSet.rpe ?? 0) >= 9 ? 210 : 150) : restOf(lastEx);
   const restRange = lastEx && !lastSet?.exerciseId.startsWith('arm:') ? (lastEx.restSec ? undefined : restGuide(lastEx).range) : undefined;
   const moreToDo = groups.some(hasOpen);
 

@@ -5,8 +5,10 @@ import { useSyncExternalStore } from 'react';
 import type { IDBPDatabase } from 'idb';
 import type { Db, ISODate, Patch } from '../domain/types';
 import { DEFAULT_EXERCISES, defaultProgramVersion, emptyDb, exerciseDefaultsPatch } from '../domain/defaults';
-import { applyPatch, Ctx, UseCaseError } from '../application/ctx';
+import { applyPatch, Ctx, mergePatches, UseCaseError } from '../application/ctx';
 import { ensureWeeks } from '../application/plan';
+import { applyArmRoutine, ensureArmRoutine } from '../application/armRoutine';
+import { MIGRATION_ARM_ROUTINE } from '../domain/armRoutine';
 import { migrateFormula } from '../application/learning';
 import { commitPatch, ConflictError, loadAll, openStore, replaceAll } from '../repositories/idb';
 import { dateInTz, weekStart } from '../engine/dates';
@@ -95,6 +97,8 @@ export const initApp = async () => {
     if (!db.settings.programUpdates?.[V192_KEY] && isFreshInstall(db)) { const p = applyV192(db, makeCtx()); await commitPatch(idb, p); db = applyPatch(db, p); }
     // 중량 풀업 화 3×3 / 금 4×5(사용자 결정, 오늘부터)
     if (!db.settings.migrations?.includes(MIGRATION_PULLUP_SPLIT)) { const p = applyPullupSplit(db, makeCtx()); await commitPatch(idb, p); db = applyPatch(db, p); }
+    // 새 팔씨름 루틴(사용자 결정, 2026-12-14부터 ARM SYSTEM 대체). 한 번만
+    if (!db.settings.migrations?.includes(MIGRATION_ARM_ROUTINE)) { const p = applyArmRoutine(db, makeCtx()); await commitPatch(idb, p); db = applyPatch(db, p); }
     // 표시 이름 정리(Competition → Comp). 사용자가 바꾼 이름은 그대로
     const names = migrateNames(db);
     if (names) { await commitPatch(idb, names); db = applyPatch(db, names); }
@@ -103,7 +107,8 @@ export const initApp = async () => {
   } catch {
     // 저장소를 열 수 없는 환경(사생활 보호 모드·임베드 화면): 메모리에서만 동작하고 그 사실을 화면에 알린다
     idb = null;
-    set({ db: applyPatch(emptyDb() as Db, seed), memoryOnly: true });
+    const mem = applyPatch(emptyDb() as Db, seed);
+    set({ db: applyPatch(mem, applyArmRoutine(mem, makeCtx())), memoryOnly: true });
     return;
   }
   try {
@@ -201,7 +206,9 @@ export const ensureWeeksFor = (dates: ISODate[]) => {
   ensureQueue = ensureQueue.then(async () => {
     const db = state.db;
     if (!db || state.readOnly || !db.settings.programStart) return;
-    const patch = ensureWeeks(db, dates.map(weekStart));
+    const pb = ensureWeeks(db, dates.map(weekStart));
+    const arm = ensureArmRoutine(db, dates.map(weekStart));
+    const patch = mergePatches(pb, arm);
     if (patch.put) await run(() => patch);
   }).catch(() => undefined);
 };

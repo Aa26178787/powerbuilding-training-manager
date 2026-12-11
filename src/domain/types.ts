@@ -138,6 +138,8 @@ export interface Workout {
   originalDate: ISODate;
   versionId?: string;
   arm?: { block: string; week: number; day: number; dayIndex: number };
+  /** 새 팔씨름 루틴 세션: 3주 파동 주차와 몇 번째 파동인지 */
+  armRoutine?: { wave: 1 | 2 | 3; cycle: number };
   closedAs: WorkoutClose | null;
   closedAt?: ISODateTime;
   rev: number;
@@ -157,6 +159,10 @@ export interface ArmInstanceInfo {
   sourceMissing: string[];
   /** 원본 누락값을 사용자가 직접 채웠는지 */
   userFilled?: boolean;
+  /** 새 팔씨름 루틴 처방(ARM SYSTEM 원본이 아님) */
+  routine?: { key: string; kind: 'heavy' | 'medium' | 'static' | 'curl'; wave: 1 | 2 | 3; cycle: number; tracked?: string };
+  /** 양손을 한 번에 하는 종목(좌우 따로 기록하지 않음) */
+  bilateral?: boolean;
 }
 
 /** 한 세션 안의 한 운동 처방(스냅샷). 이동해도 id 불변 */
@@ -509,6 +515,8 @@ export interface Settings {
   armSideMode: 'separate' | 'both';
   /** 다음에 배정할 ARM Day의 순번(0부터, 전체 108일 기준) */
   armCursor: number;
+  /** 새 팔씨름 루틴(ARM SYSTEM 대체): 시작일부터 월~금 자동 생성 */
+  armRoutine?: { start: ISODate; active: boolean; version: string };
   lastBackupAt: ISODateTime | null;
   backupReminderDays: number;
   theme: 'dark' | 'light' | 'system';
