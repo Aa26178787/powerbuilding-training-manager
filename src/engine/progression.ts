@@ -132,9 +132,14 @@ export const decideProgression = (i: ProgressionInput): ProgressionResult => {
     const target = i.targetReps ?? 0;
     const allDone = i.model === 'top_backoff' ? true : work.length >= i.plannedCount;
     const repsOk = reps.every((r) => r >= target);
-    success = allDone && repsOk && maxRpe <= i.rpeCap;
-    failed = !success;
-    why = success ? `목표 ${target}회 완료, RPE ${maxRpe} ≤ ${i.rpeCap}`
+    // Straight Set 선형 증량은 목표 RPE 상단 이하일 때 증량, 상단~상한은 유지(Top Set은 기존대로 상한 기준)
+    const goal = i.model === 'straight_linear' ? Math.min(i.targetRpeMax ?? i.rpeCap, i.rpeCap) : i.rpeCap;
+    success = allDone && repsOk && maxRpe <= goal;
+    // 목표 상단은 넘었지만 상한 안이면 실패가 아니라 유지
+    const holdOnly = !success && allDone && repsOk && maxRpe <= i.rpeCap;
+    failed = !success && !holdOnly;
+    why = success ? `목표 ${target}회 완료, RPE ${maxRpe} ≤ ${goal}`
+      : holdOnly ? `목표 ${target}회는 채웠지만 RPE ${maxRpe}로 목표 상단 ${goal}보다 높습니다. 같은 중량으로 목표 RPE 안에서 채울 때 올립니다`
       : !repsOk ? `목표 ${target}회 미달` : maxRpe > i.rpeCap ? `RPE ${maxRpe}로 상한 ${i.rpeCap} 초과` : '계획 세트 미완료';
   }
   if (success) {

@@ -1,7 +1,7 @@
 // 한 번만 실행하는 데이터 변환. 수행 기록·계수·ARM 데이터는 건드리지 않는다.
-import type { Db, Exercise, Patch, PrescriptionTemplate, ProgramDayTemplate, ProgramVersion } from '../domain/types';
+import type { Db, Exercise, ExerciseState, Patch, PlannedSet, PrescriptionInstance, PrescriptionTemplate, ProgramDayTemplate, ProgramVersion, SetGroupSpec } from '../domain/types';
 import { CONV_MAIN_ITEM, DEFAULT_EXERCISES, PAUSED_CONV_ITEM, V19C_DAYS } from '../domain/defaults';
-import { dropUntouchedFuture, nextEffectiveFrom } from './plan';
+import { dropUntouchedFuture, expandGroups, itemIdOf, nextEffectiveFrom } from './plan';
 import { weekStart } from '../engine/dates';
 import { Ctx } from './ctx';
 
@@ -278,4 +278,58 @@ export const setBenchPractice = (db: Db, on: boolean, ctx: Ctx): Patch => {
   });
   const v = fromTodayVersion(db, ctx, days, on ? '월요일 Comp Bench 기술 연습 추가(선택)' : '월요일 Comp Bench 기술 연습 제외')!;
   return { put: { versions: [{ ...v.put!.versions![0], name: latest.name }] }, del: v.del };
+};
+
+/* ---------------- 중량 풀업: 화 3×3, 금 4×5 ---------------- */
+
+export const MIGRATION_PULLUP_SPLIT = 'pullup-tue3x3-fri4x5';
+/** 화요일 Weighted Pull-up (Strength): 3×3 @7~8 상한 8, 선형 증량(무거운 날, ARM 없는 날) */
+export const PULLUP_TUE_GROUPS: SetGroupSpec[] = [{ type: 'straight', count: 3, reps: 3, targetRpe: 7.5, targetRpeMin: 7, targetRpeMax: 8, rpeCap: 8 }];
+/** 금요일 Weighted Pull-up (Volume): 4×5 @6.5~7.5 상한 8, 선형 증량(데드리프트·ARM 뒤라 한 단계 가볍게) */
+export const PULLUP_FRI_GROUPS: SetGroupSpec[] = [{ type: 'straight', count: 4, reps: 5, targetRpe: 7, targetRpeMin: 6.5, targetRpeMax: 7.5, rpeCap: 8 }];
+const PULLUP_ITEMS: Record<string, SetGroupSpec[]> = { tue_pull: PULLUP_TUE_GROUPS, fri_pullv: PULLUP_FRI_GROUPS };
+
+/** 순수 변환: 두 풀업 항목을 선형 증량 Straight Set으로 */
+export const transformDaysPullup = (days: ProgramDayTemplate[]): ProgramDayTemplate[] =>
+  structuredClone(days).map((d) => ({
+    ...d,
+    items: d.items.map((it) => (PULLUP_ITEMS[it.id] ? { ...it, model: 'straight_linear' as const, groups: structuredClone(PULLUP_ITEMS[it.id]), dpCriterion: undefined } : it)),
+  }));
+
+/**
+ * 오늘부터 적용: 새 버전(이전 버전 보존) + 오늘 이후 손대지 않은 계획 교체.
+ * 오늘 세션을 이미 시작했어도 풀업 세트를 아직 하나도 안 했으면 그 처방만 바꾼다. 지난 기록은 그대로.
+ * 반복 구성이 바뀌어 예전 다음 중량(5회·8~12회 기준)은 맞지 않으므로 비우고, 첫 세트는 e1RM에서 다시 계산한다.
+ */
+export const applyPullupSplit = (db: Db, ctx: Ctx): Patch => {
+  const latest = Object.values(db.versions).sort((a, b) => b.version - a.version)[0];
+  if (!latest || !latest.days.some((d) => d.items.some((x) => PULLUP_ITEMS[x.id]))) return { settings: { migrations: [...(db.settings.migrations ?? []), MIGRATION_PULLUP_SPLIT] } };
+  const v = fromTodayVersion(db, ctx, transformDaysPullup(latest.days), '중량 풀업: 화 3×3 @7~8, 금 4×5 @6.5~7.5(선형 증량)')!;
+  const dropped = new Set(v.del?.instances ?? []);
+  const instances: PrescriptionInstance[] = []; const plannedSets: PlannedSet[] = []; const delSets: string[] = [];
+  for (const inst of Object.values(db.instances)) {
+    const item = itemIdOf(inst);
+    if (inst.track !== 'pb' || !PULLUP_ITEMS[item] || inst.originalDate < ctx.today || dropped.has(inst.id) || inst.id.includes('~')) continue;
+    const sets = Object.values(db.plannedSets).filter((s) => s.instanceId === inst.id);
+    if (sets.some((s) => s.status !== 'planned') || Object.values(db.performed).some((p) => !p.deleted && p.instanceId === inst.id)) continue;
+    const groups = structuredClone(PULLUP_ITEMS[item]);
+    instances.push({ ...inst, model: 'straight_linear', groups, dpCriterion: undefined, rev: inst.rev + 1 });
+    delSets.push(...sets.map((s) => s.id));
+    const d = sets[0] ?? { workoutId: inst.workoutId, originalDate: inst.originalDate, plannedDate: inst.originalDate };
+    expandGroups(groups).forEach((g, i) => plannedSets.push({
+      id: `${inst.id}:p${i}`, instanceId: inst.id, workoutId: d.workoutId, track: 'pb', exerciseId: inst.exerciseId, index: i,
+      ...g, originalDate: d.originalDate, plannedDate: d.plannedDate, status: 'planned', inOriginalPlan: true, rev: 1,
+    }));
+  }
+  const exStates = ['pullup_strength', 'pullup_volume'].map((id) => db.exStates[id]).filter((s): s is ExerciseState => !!s && s.nextLoad != null)
+    .map((s) => ({ ...s, nextLoad: null, updatedAt: ctx.now }));
+  const pv = db.exercises.pullup_volume;
+  return {
+    put: {
+      versions: v.put!.versions, instances, plannedSets, exStates,
+      ...(pv && !pv.effortMode ? { exercises: [{ ...pv, effortMode: 'rpe' as const }] } : {}),
+    },
+    del: { ...v.del, plannedSets: [...(v.del?.plannedSets ?? []), ...delSets] },
+    settings: { migrations: [...(db.settings.migrations ?? []), MIGRATION_PULLUP_SPLIT] },
+  };
 };
