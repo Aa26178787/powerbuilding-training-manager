@@ -59,12 +59,23 @@ const TECH = ['technique_breakdown', 'range_of_motion_changed'];
  * 한 세션의 Backoff 과부하(Top 판정과 별개). 정상 기술로 반복 미달, RPE가 상한 초과, 피로로 남은 세트 조기 종료 중 하나.
  * 장비 문제·기술 태그 세트는 과부하로 세지 않고, 통증·일정 변경·디로드 세션은 판정에서 뺀다(excluded).
  */
+/**
+ * 일정 변경 영향을 받은 세션: 이 운동 세트가 다른 날로 옮겨졌거나, 같은 날에 다른 날 세트가 합쳐져 들어왔다.
+ * 피로가 섞이므로 과부하 판정·RPE drift 비교에서 뺀다(중량 진행 판단은 그대로).
+ */
+export const scheduleAltered = (db: Db, instanceId: string): boolean => {
+  const own = Object.values(db.plannedSets).filter((s) => s.instanceId === instanceId && s.status !== 'removed');
+  if (own.some((s) => s.plannedDate !== s.originalDate)) return true;
+  const dates = new Set(own.map((s) => s.plannedDate));
+  return Object.values(db.plannedSets).some((s) => s.track === 'pb' && s.status !== 'removed' && s.status !== 'excused' && dates.has(s.plannedDate) && s.plannedDate !== s.originalDate);
+};
+
 export const sessionOverload = (db: Db, instanceId: string): { overload: boolean; reasons: string[]; excluded?: string } => {
   const inst = db.instances[instanceId];
   if (!inst) return { overload: false, reasons: [], excluded: '처방 없음' };
   if (inst.deload) return { overload: false, reasons: [], excluded: '디로드 세션' };
   const planned = Object.values(db.plannedSets).filter((s) => s.instanceId === instanceId && s.type === 'backoff');
-  if (planned.some((s) => s.plannedDate !== s.originalDate)) return { overload: false, reasons: [], excluded: '일정 변경(이동·병합)된 세션' };
+  if (scheduleAltered(db, instanceId)) return { overload: false, reasons: [], excluded: '일정 변경(이동·병합)된 세션' };
   const bos = live(db, (p) => p.instanceId === instanceId && p.type === 'backoff' && p.plannedSetId !== null);
   if (bos.some((p) => p.flags.includes('pain'))) return { overload: false, reasons: [], excluded: '통증 표시(근력 실패와 따로 관리)' };
   const cap = planned[0]?.rpeCap ?? 8;
@@ -164,7 +175,7 @@ export const backoffSessions = (db: Db, exerciseId: string): BoSession[] => {
 
 /** 지난 세션들의 세트당 평균 RPE 상승폭(같은 중량·반복 세션만, 최근 5회) */
 export const driftHistory = (db: Db, exerciseId: string, beforeDate: ISODate): { perSet: number; n: number } | null => {
-  const xs = backoffSessions(db, exerciseId).filter((s) => s.date < beforeDate && s.fatigue.drift.comparable).slice(-5).map((s) => s.fatigue.drift.perSet as number);
+  const xs = backoffSessions(db, exerciseId).filter((s) => s.date < beforeDate && s.fatigue.drift.comparable && !scheduleAltered(db, s.instanceId)).slice(-5).map((s) => s.fatigue.drift.perSet as number);
   return xs.length ? { perSet: xs.reduce((a, b) => a + b, 0) / xs.length, n: xs.length } : null;
 };
 

@@ -2,6 +2,7 @@
 import type { ChangeReason, Db, ISODate, Patch, PlannedSet, ScheduleChange } from '../domain/types';
 import { applyScheduleChange, ChangeRequest, PlanView, previewScheduleChange, SchedulePreview, undoScheduleChange } from '../engine/scheduleMerge';
 import { Ctx, fail } from './ctx';
+import { mergeCandidates, MergePlan, planMerge } from '../engine/mergeDay';
 
 export const planView = (db: Db): PlanView => ({ plannedSets: db.plannedSets, instances: db.instances, workouts: db.workouts, exercises: db.exercises });
 
@@ -47,4 +48,13 @@ export const reorderInstance = (db: Db, instanceId: string, date: ISODate, dir: 
   if (i < 0 || j < 0 || j >= ids.length) return {};
   [ids[i], ids[j]] = [ids[j], ids[i]];
   return { put: { instances: ids.map((id, idx) => ({ ...db.instances[id], order: idx * 10, rev: db.instances[id].rev + 1 })).filter((n) => n.order !== db.instances[n.id].order) } };
+};
+
+/** 하루 합치기: 후보 날짜(점수 순)와 특정 날짜의 합친 결과 미리보기 */
+export const mergeOptions = (db: Db, from: ISODate, today: ISODate): MergePlan[] => mergeCandidates(planView(db), from, today);
+export const previewMerge = (db: Db, from: ISODate, to: ISODate, restore: string[] = []): MergePlan => planMerge(planView(db), from, to, { restore });
+export const commitMerge = (db: Db, from: ISODate, to: ISODate, restore: string[], ctx: Ctx, note?: string): Patch => {
+  const plan = previewMerge(db, from, to, restore);
+  if (!plan.preview.ok) fail(plan.preview.errors.join(', '));
+  return commitChange(db, plan.preview, { reason: 'user_choice', note: note ?? `합치기 점수 ${plan.score}`, acknowledgedWarnings: true }, ctx);
 };

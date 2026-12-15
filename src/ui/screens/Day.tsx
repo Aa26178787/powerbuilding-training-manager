@@ -21,6 +21,7 @@ import { allSlots, CATEGORIES, EQUIPMENT_NAMES, plateUnitSetup, slotById } from 
 import { armDayList, assignArmDay, fillArmMissing, videoCategoryFor } from '../../application/arm';
 import { armRoutineAdvice, routineActiveOn } from '../../application/armRoutine';
 import { armRoutineItem, armRoutineRest } from '../../domain/armRoutine';
+import { MergeFlow } from '../MergeFlow';
 import { DeloadCard } from '../DeloadCard';
 import { ensureWeeksFor, haptic, run, toast, todayStr, useApp } from '../store';
 import { Badge, Btn, Chip, cx, fmtKg, fmtW, incDisp, PLATE_COLOR, plateKey, Reveal, RpePicker, Sheet, Stepper, U } from '../components';
@@ -1050,6 +1051,7 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
   const [openId, setOpenId] = useState<string | null>(null);
   const [timerOff, setTimerOff] = useState<string | null>(null);
   const [bwOpen, setBwOpen] = useState(false);
+  const [mergeOpen, setMergeOpen] = useState(false);
   useEffect(() => { ensureWeeksFor([date, addDays(date, 7), addDays(date, 14)]); }, [date, db?.settings.programStart]);
   if (!db) return null;
   const today = todayStr();
@@ -1170,6 +1172,13 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
           </m.div>
         ))}
       </div>
+      {!readOnly && date >= addDays(today, -6) && groups.some((g) => g.instance.track === 'pb' && hasOpen(g)) && (
+        <div className="mt-4 flex items-center gap-3 border-t border-rail pt-4">
+          <p className="min-w-0 flex-1 text-[13px] leading-[1.5] text-dust">{date === today ? '오늘 못 하면' : date < today ? '이 날 못 했으면' : '이 날 못 하면'} 남은 세트를 이번 주 다른 날과 합칩니다.</p>
+          <button type="button" className="press h-11 shrink-0 rounded-[10px] border border-rail px-3.5 text-[13px] font-semibold" onClick={() => setMergeOpen(true)}>다른 날과 합치기</button>
+        </div>
+      )}
+      {mergeOpen && <MergeFlow db={db} from={date} today={today} onClose={() => setMergeOpen(false)} onDone={(to) => onDate(to)} />}
       {db.settings.restTimer && lastSet && moreToDo && timerOff !== lastSet.id && !edit && !report && <RestTimer key={lastSet.id} since={lastSet.performedAt} target={restTarget} range={restRange} onClose={() => setTimerOff(lastSet.id)} onStart={(sec) => { pendingRest = { afterId: lastSet.id, seconds: sec }; setTimerOff(lastSet.id); toast(`휴식 ${Math.floor(sec / 60)}분 ${sec % 60}초를 다음 세트에 기록합니다`); }} />}
       {edit && <RecordSheet t={edit} onClose={() => setEdit(null)} />}
       {report && <ReportSheet report={report} onClose={() => setReport(null)} />}
