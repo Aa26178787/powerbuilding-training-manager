@@ -5,7 +5,7 @@ import { LB, lbStepFor, unitOfEx } from '../domain/units';
 import type { Db, Exercise, ISODate, PerformedSet, PlannedSet } from '../domain/types';
 import { recommendBackoff } from '../engine/backoff';
 import { evaluateBackoffFatigue, recommendNextBackoffSet, recommendPolicyBackoff, PolicyBackoff } from '../engine/backoffPolicy';
-import { driftHistory, policyFor } from './backoffPolicy';
+import { driftHistory, MERGE_SECOND_FIRST_LIMIT, mergedSecondComp, policyFor, withPolicyTarget } from './backoffPolicy';
 import { effortModeOf, isQualityMode } from '../domain/effort';
 import { BACKOFF_LAST_GUIDE } from '../domain/defaults';
 import { validateSetInput, FORMULA_VERSION } from '../engine/e1rm';
@@ -191,7 +191,7 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
         return {
           load: r.rounded, kind: 'backoff', round: { raw: r.raw, mode: 'floor', step }, personalized: r.k !== 1,
           basis: { e1rm: r.e1rmConservative, kIndividual: r.k, targetReps, targetRpe: pol.targetRpe, raw: r.raw },
-          backoff: { ...r, targetMin: pol.min, targetMax: pol.max, lastGuide: BACKOFF_LAST_GUIDE[ex.id], cap: set.rpeCap },
+          backoff: { ...r, targetMin: pol.min, targetMax: pol.max, lastGuide: BACKOFF_LAST_GUIDE[ex.id], cap: withPolicyTarget(db, set).rpeCap },
           message: `Top ${top.weight}kg×${top.reps} @${top.rpe} 기준 ${targetReps}회 @${pol.min}~${pol.max}. RTS 계산값과 Top의 ${Math.round(pol.capRatio * 1000) / 10}% 중 낮은 쪽을 내림`,
           detail: { formulaVersion: r.formulaVersion, policy, modelA: { rtsRaw: r.rtsRaw, personalRaw: r.personalRaw, k: r.k, capRatio: r.capRatio, capLoad: r.capLoad, capApplied: r.capApplied, raw: r.raw, rounded: r.rounded, step }, modelB: r.modelB, e1rmConservative: r.e1rmConservative },
         };
@@ -202,11 +202,16 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
     if (pol && lastBo && lastBo.weight !== null && lastBo.rpe !== undefined) {
       const total = Object.values(db.plannedSets).filter((s) => s.instanceId === inst.id && s.type === 'backoff' && s.status !== 'removed' && s.status !== 'excused').length;
       const remaining = Object.values(db.plannedSets).filter((s) => s.instanceId === inst.id && s.type === 'backoff' && s.status === 'planned').length;
-      const a = recommendNextBackoffSet({ load: lastBo.weight, reps: targetReps, done: backoffs, remaining, rpeCap: set.rpeCap, defaultDrift: drift, history: driftHistory(db, ex.id, sessionDate), step: stepOf(db, ex) });
+      const a = recommendNextBackoffSet({ load: lastBo.weight, reps: targetReps, done: backoffs, remaining, rpeCap: withPolicyTarget(db, set).rpeCap, defaultDrift: drift, history: driftHistory(db, ex.id, sessionDate), step: stepOf(db, ex) });
+      // 합친 날 두 번째 주종목: 첫 백오프가 @7을 넘으면 1세트 더 줄이기 안내
+      if (mergedSecondComp(db, inst.id) && backoffs.length === 1 && (backoffs[0].rpe as number) > MERGE_SECOND_FIRST_LIMIT && remaining > 0) {
+        a.reason = `합친 날 두 번째 주종목이라 첫 백오프 @${backoffs[0].rpe}가 기준 @${MERGE_SECOND_FIRST_LIMIT}을 넘었습니다. ${remaining === 1 ? '남은 1세트는 끝내도 됩니다' : '남은 세트에서 1세트를 줄이세요'}. ${a.reason}`;
+        if (remaining === 1) a.offerStop = true;
+      }
       const f = evaluateBackoffFatigue(backoffs, pol.fatigue);
       return {
         load: a.load, kind: 'next_set', message: a.reason, offerStop: a.offerStop, action: a.action, altLoad: a.altLoad,
-        progress: { done: backoffs.length, total, predictedFinal: a.predictedFinal, confidence: a.confidence, warnings: f.messages, drift: f.drift.drift, lastGuide: BACKOFF_LAST_GUIDE[ex.id], cap: set.rpeCap },
+        progress: { done: backoffs.length, total, predictedFinal: a.predictedFinal, confidence: a.confidence, warnings: f.messages, drift: f.drift.drift, lastGuide: BACKOFF_LAST_GUIDE[ex.id], cap: withPolicyTarget(db, set).rpeCap },
         detail: { ...a, fatigue: f, policy: { version: pol.version } },
       };
     }

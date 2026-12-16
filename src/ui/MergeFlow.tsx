@@ -66,7 +66,7 @@ export const MergeFlow = ({ db, from, today, onClose, onDone }: { db: Db; from: 
       footer={<Btn kind="primary" className="w-full" disabled={!plan?.preview.ok || (needsAck && !ack)} onClick={() => void confirm()}>{plan && to ? `${fmtDateKo(to)}에 합치기` : '합칠 날을 고르세요'}</Btn>}
     >
       {options.length === 0 ? (
-        <Empty>{weekDates(weekStart(from)).slice(0, 5).some((d) => d > from && d >= today) ? '옮길 파워빌딩 세트가 없습니다.' : '이번 주에 합칠 수 있는 날이 남아 있지 않습니다. 다음 주로 넘기지 않고 이번 운동은 건너뜁니다.'}</Empty>
+        <Empty>{weekDates(weekStart(from)).slice(0, 5).some((d) => d !== from && d >= today) ? '옮길 파워빌딩 세트가 없습니다.' : '이번 주에 합칠 수 있는 날이 남아 있지 않습니다. 다음 주로 넘기지 않고 이번 운동은 건너뜁니다.'}</Empty>
       ) : (
         <div className="space-y-4">
           <fieldset>
@@ -77,6 +77,7 @@ export const MergeFlow = ({ db, from, today, onClose, onDone }: { db: Db; from: 
                   className={cx('flex min-h-[52px] w-full items-center gap-2 px-3 text-left text-sm', to === o.to && 'bg-p15/15')}>
                   <span className="min-w-0 flex-1">
                     <span className="font-semibold">{fmtDateKo(o.to)}</span>
+                    <span className="ml-1.5 text-xs text-dust">{o.to < from ? '앞당기기' : '미루기'}</span>
                     <span className="num block text-xs text-dust">본세트 {o.totalSets} · 약 {o.estMinutes}분 · 점수 {o.score}</span>
                   </span>
                   {o === rec && <Badge tone="ok">추천</Badge>}
@@ -117,7 +118,7 @@ export const MergeFlow = ({ db, from, today, onClose, onDone }: { db: Db; from: 
                   <input type="checkbox" className="h-5 w-5 accent-[var(--color-p25)]" checked={ack} onChange={(e) => setAck(e.target.checked)} />경고를 확인했고 이대로 합칩니다
                 </label>
               )}
-              <p className="mt-2 text-xs leading-[1.5] text-dust">원래 날짜는 기록에 남습니다. 합친 날의 백오프는 과부하 판정과 RPE drift 비교에서 빠지고, 중량 진행은 평소대로 반영됩니다. 회복 기준과 점수는 일반 원칙을 숫자로 옮긴 것이라 컨디션을 우선하세요.</p>
+              <p className="mt-2 text-xs leading-[1.5] text-dust">주종목이 2개면 두 번째 주종목은 백오프 1세트를 줄이고, 뒤쪽 백오프 RPE 상한을 0.5 낮춥니다. 첫 백오프가 @7을 넘으면 1세트 더 줄이라고 안내합니다. 원래 날짜는 기록에 남습니다. 합친 날의 백오프는 과부하 판정과 RPE drift 비교에서 빠지고, 중량 진행은 평소대로 반영됩니다. 회복 기준과 점수는 일반 원칙을 숫자로 옮긴 것이라 컨디션을 우선하세요.</p>
             </div>
           )}
         </div>

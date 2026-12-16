@@ -48,8 +48,33 @@ export const withPolicyTarget = (db: Db, s: PlannedSet): PlannedSet => {
   if (!p) return s;
   const first = Object.values(db.plannedSets).filter((x) => x.instanceId === s.instanceId && x.type === 'backoff' && x.status !== 'removed').sort((a, b) => a.index - b.index)[0];
   if (!first || first.id === s.id) return { ...s, targetRpe: p.min, targetRpeMax: p.max };
-  const later = BACKOFF_LATER_RANGE[s.exerciseId] ?? [p.max, s.rpeCap];
+  const later = BACKOFF_LATER_RANGE[s.exerciseId] ?? [p.max, db.plannedSets[s.id]?.rpeCap ?? s.rpeCap];
+  if (mergedSecondComp(db, s.instanceId)) {
+    // 합친 날 두 번째 주종목: 뒤쪽 세트 상한 −0.5(첫 백오프 목표는 중량 기준이라 그대로)
+    const hi = Math.max(later[0], later[1] - MERGE_SECOND_RPE_DROP);
+    // 원본 상한에서 계산해 여러 번 적용해도 같은 값(멱등)
+    return { ...s, targetRpe: Math.min(later[0], hi), targetRpeMax: hi, rpeCap: (db.plannedSets[s.id]?.rpeCap ?? s.rpeCap) - MERGE_SECOND_RPE_DROP };
+  }
   return { ...s, targetRpe: later[0], targetRpeMax: later[1] };
+};
+
+export const MERGE_SECOND_RPE_DROP = 0.5;
+/** 합친 날 두 번째 주종목의 첫 백오프가 이 값을 넘으면 1세트 더 줄이기 안내 */
+export const MERGE_SECOND_FIRST_LIMIT = 7;
+
+/**
+ * 합친 날(다른 날 세트가 들어왔거나 이 운동이 옮겨진 날)에 주종목이 2개 이상이고, 이 운동이 두 번째 이후인지.
+ * 순서는 합치기에서 정한 수행 순서(order)를 따른다.
+ */
+export const mergedSecondComp = (db: Db, instanceId: string): boolean => {
+  const inst = db.instances[instanceId];
+  if (!inst || db.exercises[inst.exerciseId]?.role !== 'comp' || !scheduleAltered(db, instanceId)) return false;
+  const live = (iid: string) => Object.values(db.plannedSets).filter((s) => s.instanceId === iid && s.status !== 'removed' && s.status !== 'excused');
+  const date = live(instanceId)[0]?.plannedDate;
+  if (!date) return false;
+  const comps = new Set(Object.values(db.plannedSets).filter((s) => s.track === 'pb' && s.plannedDate === date && s.status !== 'removed' && s.status !== 'excused'
+    && db.exercises[s.exerciseId]?.role === 'comp').map((s) => s.instanceId));
+  return [...comps].some((iid) => iid !== instanceId && (db.instances[iid]?.order ?? 0) < inst.order);
 };
 
 const EQUIP = ['equipment_failure', 'grip_slip', 'j_cup_collision'];

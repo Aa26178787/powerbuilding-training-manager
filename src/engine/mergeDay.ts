@@ -2,16 +2,18 @@
 // 결과는 일반 일정 변경(SchedulePreview)과 같은 형식이라 승인·기록·취소를 그대로 쓴다.
 //
 // 구성 규칙
-//  R1 주종목(Comp)은 최대 2개, 순서 스쿼트 → 벤치 → 데드. 옮겨온 주종목은 백오프 1세트 줄임
+//  R1 주종목(Comp)은 최대 2개, 순서 스쿼트 → 벤치 → 데드. 두 번째 주종목은 백오프 1세트 줄임
+//     (수행할 때도 두 번째 주종목은 뒤쪽 백오프 RPE 상한 −0.5, 첫 백오프 @7 초과면 1세트 더 줄이기 안내 — application/backoffPolicy)
 //  R2 하체 주종목(스쿼트·데드)이 더해지면 하체 Variation·Strength(스쿼트·힌지 패턴)는 뺀다
 //  R3 같은 패턴은 하나만(도착일 우선, 역할이 더 높은 쪽). 옮겨온 Variation·Strength는 1세트 줄임
 //  R4 보조·코어는 그 주 다른 날에 같은 종목·패턴이 있으면 빼고, 남기면 최대 2세트
 //  상한 본세트 20세트: 넘으면 코어 → 보조 뒤쪽부터 1세트씩
 //  팔씨름: 옮겨온 날 종목은 빼고, 도착일은 첫 종목만
 // 점수(낮을수록 좋음) = 잃는 세트 가중합(Comp 3, Variation·Strength 2, 보조 1, 코어 0.5, 팔씨름 0.25)
-//   + 회복 감점(하체 Comp 앞뒤 24시간에 같은 하체 패턴 +10 → 후보 탈락, 스쿼트↔힌지 교차 +5, 하체 Comp 2개 +6)
+//   + 회복 감점(합치기로 새로 생긴 것만): 하체 Comp 앞뒤 24시간에 같은 하체 패턴 +10 → 후보 탈락,
+//     스쿼트↔힌지 교차 주종목끼리 +7·그 외 +5, 스쿼트·데드 주종목 같은 날 +8
 import type { Exercise, ISODate, PlannedSet, PrescriptionInstance, ScheduleWarning, SetPatch } from '../domain/types';
-import { addDays, fmtDateKo, weekDates, weekStart } from './dates';
+import { addDays, diffDays, fmtDateKo, weekDates, weekStart } from './dates';
 import { buildDayPlan, PlanView, ruleWarnings, SchedulePreview } from './scheduleMerge';
 
 export const MERGE_VERSION = 'merge-1.0.0';
@@ -19,6 +21,7 @@ export const MERGE_SET_CAP = 20;
 export const MERGE_REASON = '합치기로 생략';
 const LOWER = new Set(['squat', 'hinge']);
 const SBD = ['squat', 'bench', 'hinge'];
+const SQUAT_DL_SAME_DAY = 8;
 
 export type MergeKind = 'comp' | 'strength' | 'variation' | 'accessory' | 'core' | 'arm';
 const WEIGHT: Record<MergeKind, number> = { comp: 3, strength: 2, variation: 2, accessory: 1, core: 0.5, arm: 0.25 };
@@ -135,11 +138,7 @@ export const planMerge = (v: PlanView, from: ISODate, to: ISODate, opts: MergeOp
   // 옮겨오는 날
   for (const it of src) {
     if (it.kind === 'arm') { drop(it, '팔씨름은 도착일 첫 종목만'); continue; }
-    if (it.kind === 'comp') {
-      const bo = it.open.filter((s) => s.type === 'backoff').length;
-      if (bo > 0) { it.keep = it.open.length - 1; it.reason = '옮겨온 주종목 백오프 −1(R1)'; }
-      kept.push(it); continue;
-    }
+    if (it.kind === 'comp') { kept.push(it); continue; }
     const same = kept.find((k) => k.pattern === it.pattern && k.kind !== 'arm');
     if (same) {
       if (RANK[it.kind] < RANK[same.kind]) {
@@ -168,6 +167,12 @@ export const planMerge = (v: PlanView, from: ISODate, to: ISODate, opts: MergeOp
   kept.sort((a, b) => RANK[a.kind] - RANK[b.kind]
     || (a.kind === 'comp' ? SBD.indexOf(a.pattern) - SBD.indexOf(b.pattern) : 0)
     || (a.side === b.side ? 0 : a.side === 'to' ? -1 : 1) || a.inst.order - b.inst.order);
+  // R1: 하루에 주종목이 2개면 두 번째(스쿼트 → 벤치 → 데드 순)의 백오프 −1. 피로는 옮겨온 쪽이 아니라 두 번째 주종목에 쌓인다
+  const comps = kept.filter((k) => k.kind === 'comp');
+  if (comps.length >= 2) {
+    const second = comps[1];
+    if (second.open.some((s) => s.type === 'backoff') && !restore.has(second.inst.id)) { second.keep = second.open.length - 1; second.reason = '두 번째 주종목 백오프 −1(R1)'; }
+  }
   // 세트 상한(팔씨름 제외)
   const pbSets = () => kept.filter((k) => k.kind !== 'arm').reduce((n, k) => n + k.keep, 0);
   for (const kind of ['core', 'accessory'] as MergeKind[]) {
@@ -199,22 +204,29 @@ export const planMerge = (v: PlanView, from: ISODate, to: ISODate, opts: MergeOp
   }
   const orderPatches = kept.map((it, idx) => ({ instanceId: it.inst.id, before: it.inst.order, after: idx * 10 })).filter((o) => o.before !== o.after);
 
-  // 회복 감점: 도착일 앞뒤 하루에 하체 패턴(이미 한 것 포함). 옮겨오는 날은 비게 되므로 제외
-  const penalties: MergePlan['penalties'] = [];
-  const keptLowerComp = kept.filter((k) => k.kind === 'comp' && LOWER.has(k.pattern));
-  const keptLower = kept.filter((k) => (k.kind === 'comp' || k.kind === 'variation' || k.kind === 'strength') && LOWER.has(k.pattern));
-  for (const off of [-1, 1]) {
-    const d = addDays(to, off);
-    if (d === from) continue;
-    const nb = buildDayPlan(v, d, next).filter((g) => g.track === 'pb' && LOWER.has(g.pattern) && ['comp', 'variation', 'strength'].includes(g.role));
-    for (const g of nb) {
-      const sameHeavy = keptLowerComp.find((k) => k.pattern === g.pattern) ?? (g.role === 'comp' ? keptLower.find((k) => k.pattern === g.pattern) : undefined);
-      if (sameHeavy) { penalties.push({ points: 10, message: `${fmtDateKo(d)} ${g.name}과(와) 24시간 간격(같은 하체 패턴)` }); continue; }
-      const cross = keptLowerComp.find((k) => k.pattern !== g.pattern) ?? (g.role === 'comp' ? keptLower.find((k) => k.pattern !== g.pattern) : undefined);
-      if (cross) penalties.push({ points: 5, message: `${fmtDateKo(d)} ${g.name}과(와) 24시간 간격(스쿼트·힌지 교차)` });
+  // 회복 감점: 도착일 앞뒤 하루의 하체 패턴(이미 한 것 포함). 원래 일정에도 있던 간격(예: 월 스쿼트 → 화 데드)은 빼고,
+  // 합치기로 새로 생긴 것만 센다. 옮겨오는 날은 비게 되므로 합친 뒤에는 이웃에서 제외
+  type Lite = { kind: MergeKind | string; pattern: string };
+  const recovery = (items: Lite[], view: Record<string, PlannedSet>, skip: ISODate | null) => {
+    const out: MergePlan['penalties'] = [];
+    const lowerComp = items.filter((k) => k.kind === 'comp' && LOWER.has(k.pattern));
+    const lower = items.filter((k) => ['comp', 'variation', 'strength'].includes(k.kind) && LOWER.has(k.pattern));
+    for (const off of [-1, 1]) {
+      const d = addDays(to, off);
+      if (d === skip) continue;
+      const nb = buildDayPlan(v, d, view).filter((g) => g.track === 'pb' && LOWER.has(g.pattern) && ['comp', 'variation', 'strength'].includes(g.role));
+      for (const g of nb) {
+        if (lowerComp.some((k) => k.pattern === g.pattern) || (g.role === 'comp' && lower.some((k) => k.pattern === g.pattern))) { out.push({ points: 10, message: `${fmtDateKo(d)} ${g.name}과(와) 24시간 간격(같은 하체 패턴)` }); continue; }
+        // 교차: 주종목끼리(예: Comp 스쿼트 ↔ Comp 데드)는 7, 한쪽이 Variation이면 5
+        if (g.role === 'comp' && lowerComp.some((k) => k.pattern !== g.pattern)) out.push({ points: 7, message: `${fmtDateKo(d)} ${g.name}과(와) 24시간 간격(스쿼트·힌지 주종목 교차)` });
+        else if (lowerComp.some((k) => k.pattern !== g.pattern) || (g.role === 'comp' && lower.some((k) => k.pattern !== g.pattern))) out.push({ points: 5, message: `${fmtDateKo(d)} ${g.name}과(와) 24시간 간격(스쿼트·힌지 교차)` });
+      }
     }
-  }
-  if (keptLowerComp.length >= 2) penalties.push({ points: 6, message: '스쿼트와 데드리프트 주종목이 같은 날' });
+    if (lowerComp.length >= 2) out.push({ points: SQUAT_DL_SAME_DAY, message: '스쿼트와 데드리프트 주종목이 같은 날' });
+    return out;
+  };
+  const baseline = new Set(recovery(dst, v.plannedSets, null).map((p) => p.message));
+  const penalties = recovery(kept, next, from).filter((p) => !baseline.has(p.message));
   const dedup = penalties.filter((p, i) => penalties.findIndex((q) => q.message === p.message) === i);
   const blocked = dedup.some((p) => p.points >= 10);
   const score = Math.round((lost + dedup.reduce((n, p) => n + p.points, 0)) * 10) / 10;
@@ -248,9 +260,10 @@ export const planMerge = (v: PlanView, from: ISODate, to: ISODate, opts: MergeOp
   return { from, to, preview, decisions, score, lost: Math.round(lost * 10) / 10, penalties: dedup, blocked, totalSets, estMinutes };
 };
 
-/** 합칠 수 있는 날: 같은 주 평일 중 from 이후이면서 오늘 이후. 점수 순, 탈락 후보는 뒤로 */
+/** 합칠 수 있는 날: 같은 주 평일 중 오늘 이후(뒤로 미루기·앞으로 당기기 모두). 점수 순, 탈락 후보는 뒤로 */
 export const mergeCandidates = (v: PlanView, from: ISODate, today: ISODate): MergePlan[] => {
-  const days = weekDates(weekStart(from)).slice(0, 5).filter((d) => d > from && d >= today);
+  const days = weekDates(weekStart(from)).slice(0, 5).filter((d) => d !== from && d >= today);
   return days.map((d) => planMerge(v, from, d)).filter((p) => p.preview.ok)
-    .sort((a, b) => Number(a.blocked) - Number(b.blocked) || a.score - b.score || a.to.localeCompare(b.to));
+    .sort((a, b) => Number(a.blocked) - Number(b.blocked) || a.score - b.score
+      || Math.abs(diffDays(a.to, from)) - Math.abs(diffDays(b.to, from)) || a.to.localeCompare(b.to));
 };

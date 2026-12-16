@@ -5,7 +5,9 @@ import { applyPatch } from '../application/ctx';
 import { applyPullupSplit, applyV192, migrateV19B, migrateV19C, migrateV19D } from '../application/migrate';
 import { ensureWeeks } from '../application/plan';
 import { commitMerge, mergeOptions, previewMerge, undoChange } from '../application/schedule';
-import { scheduleAltered } from '../application/backoffPolicy';
+import { mergedSecondComp, scheduleAltered, withPolicyTarget } from '../application/backoffPolicy';
+import { recordSet } from '../application/session';
+import { suggestForSet } from '../application/recommend';
 import { makeCtx, makeDb, run } from './helpers';
 
 const MON = '2026-12-14';
@@ -29,8 +31,22 @@ describe('후보와 추천', () => {
     expect(best(D.수).to).toBe(D.금);
     expect(best(D.목).to).toBe(D.금);
   });
-  it('금요일은 같은 주에 합칠 날이 없다', () => {
+  it('금요일이 오늘이면 같은 주에 합칠 날이 없다', () => {
     expect(mergeOptions(db, D.금, D.금)).toEqual([]);
+  });
+  it('앞으로 당기기: 오늘이 월요일이면 뒷날을 앞날로 당길 수 있다', () => {
+    expect(mergeOptions(db, D.금, D.월)[0].to).toBe(D.목);
+    expect(mergeOptions(db, D.목, D.월)[0].to).toBe(D.수);
+    expect(mergeOptions(db, D.수, D.월)[0].to).toBe(D.금);
+    expect(previewMerge(db, D.금, D.수).blocked).toBe(true); // 화 데드 24시간 뒤 패스드 데드
+  });
+  it('원래 일정에도 있던 회복 간격은 감점하지 않는다(월 스쿼트 → 화 데드)', () => {
+    expect(previewMerge(db, D.수, D.월).penalties).toEqual([]);
+    expect(previewMerge(db, D.목, D.화).penalties).toEqual([]);
+    // 새로 생긴 주종목끼리 교차는 7점(월 스쿼트를 수요일로: 화 Comp 데드 다음 날)
+    expect(previewMerge(db, D.월, D.수).penalties.map((p) => p.points)).toEqual([7]);
+    // 스쿼트·데드 주종목 같은 날 8점
+    expect(previewMerge(db, D.화, D.월).penalties.map((p) => p.points)).toEqual([8]);
   });
   it('24시간 안에 같은 하체 패턴이면 탈락: 월→화, 월→목, 화→목', () => {
     const blocked = (from: string, to: string) => previewMerge(db, from, to).blocked;
@@ -101,7 +117,41 @@ describe('합친 날 구성', () => {
     const dec = Object.fromEntries(previewMerge(db, D.월, D.금).decisions.map((d) => [d.name, `${d.action}:${d.after}`]));
     expect(dec['Paused Conventional Deadlift']).toBe('drop:0');
     expect(dec['Romanian Deadlift']).toBe('drop:0');
-    expect(dec['Comp Low-bar Squat']).toBe('reduce:3');
+    expect(dec['Comp Low-bar Squat']).toBe('keep:4'); // 그날 주종목이 하나뿐이면 줄이지 않는다
     expect(dec['Larsen Bench']).toBe('reduce:2');
+  });
+});
+
+describe('합친 날 두 번째 주종목 백오프', () => {
+  const merged = () => {
+    let db = setup();
+    db = run(db, commitMerge(db, D.화, D.수, [], makeCtx(D.화)));
+    const inst = (n: string) => Object.values(db.instances).find((i) => i.exerciseName === n && Object.values(db.plannedSets).some((s) => s.instanceId === i.id && s.plannedDate === D.수 && s.status === 'planned'))!;
+    return { db, bench: inst('Comp Paused Bench'), dl: inst('Comp Conventional Deadlift') };
+  };
+  const sets = (db: Db, iid: string) => Object.values(db.plannedSets).filter((s) => s.instanceId === iid && s.status === 'planned').sort((a, b) => a.index - b.index);
+
+  it('두 번째(데드)만 해당: 뒤쪽 백오프 상한 −0.5, 첫 백오프 목표는 그대로', () => {
+    const { db, bench, dl } = merged();
+    expect(mergedSecondComp(db, dl.id)).toBe(true);
+    expect(mergedSecondComp(db, bench.id)).toBe(false);
+    const [, firstBo, laterBo] = sets(db, dl.id).map((s) => withPolicyTarget(db, s));
+    expect([firstBo.targetRpe, firstBo.targetRpeMax]).toEqual([6, 6.5]);
+    expect([laterBo.targetRpe, laterBo.targetRpeMax]).toEqual([6.5, 7]);
+    expect(laterBo.rpeCap).toBe(db.plannedSets[laterBo.id].rpeCap - 0.5);
+    expect(withPolicyTarget(db, laterBo).rpeCap).toBe(laterBo.rpeCap); // 멱등
+    const benchLater = withPolicyTarget(db, sets(db, bench.id)[2]);
+    expect(benchLater.targetRpeMax).toBe(8);
+  });
+
+  it('첫 백오프가 @7을 넘으면 남은 1세트를 끝내도 된다고 안내', () => {
+    let { db, dl } = merged();
+    const ss = sets(db, dl.id);
+    let n = 0; const ctx = () => ({ ...makeCtx(D.수), newId: () => `m${(n += 1)}` });
+    db = run(db, recordSet(db, { plannedSetId: ss[0].id, exerciseId: dl.exerciseId, date: D.수, weight: 180, reps: 4, rpe: 8 }, ctx()));
+    db = run(db, recordSet(db, { plannedSetId: ss[1].id, exerciseId: dl.exerciseId, date: D.수, weight: 150, reps: 4, rpe: 7.5 }, ctx()));
+    const sug = suggestForSet(db, db.plannedSets[ss[2].id], D.수);
+    expect(sug.message).toContain('합친 날 두 번째 주종목');
+    expect(sug.offerStop).toBe(true);
   });
 });
