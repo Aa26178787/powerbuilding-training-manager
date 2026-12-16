@@ -22,6 +22,7 @@ import { armDayList, assignArmDay, fillArmMissing, videoCategoryFor } from '../.
 import { armRoutineAdvice, routineActiveOn } from '../../application/armRoutine';
 import { armRoutineItem, armRoutineRest } from '../../domain/armRoutine';
 import { MergeFlow } from '../MergeFlow';
+import { FEEL_HINT, FEEL_KO, FEEL_RPE, FEELS } from '../../engine/band';
 import { DeloadCard } from '../DeloadCard';
 import { ensureWeeksFor, haptic, run, toast, todayStr, useApp } from '../store';
 import { Badge, Btn, Chip, cx, fmtKg, fmtW, incDisp, PLATE_COLOR, plateKey, Reveal, RpePicker, Sheet, Stepper, U } from '../components';
@@ -52,7 +53,9 @@ const short = (p: PerformedSet, u?: WeightUnit) => `${p.weight === null ? '' : `
 const perfText = (p: PerformedSet, u?: WeightUnit): string =>
   `${p.side && p.side !== 'both' ? `${SIDE_KO[p.side]} ` : ''}${p.weight === null ? '' : `${fmtKg(p.weight, u)}${U(u)} × `}${p.seconds ? `${p.seconds}초` : `${p.reps ?? '-'}회`}${p.rpe !== undefined ? ` @${p.rpe}` : ''}`;
 const targetReps = (s: PlannedSet) => (s.seconds ? `${s.seconds}초` : s.reps ? `${s.reps}` : s.repMin ? `${s.repMin}-${s.repMax}` : '');
-const targetRpe = (s: PlannedSet) => (s.targetRpe !== undefined ? `${s.targetRpe}${s.targetRpeMax && s.targetRpeMax !== s.targetRpe ? `-${s.targetRpeMax}` : ''}` : '');
+/** 단일 목표 처방(목표 +0.5는 증량 판단용 허용폭이라 숨긴다) */
+const singleTarget = (x: { targetRpe?: number; targetRpeMax?: number; targetRpeMin?: number }) => x.targetRpe !== undefined && x.targetRpeMax === x.targetRpe + 0.5 && (x.targetRpeMin === undefined || x.targetRpeMin === x.targetRpe);
+const targetRpe = (s: PlannedSet) => (s.targetRpe !== undefined ? `${s.targetRpe}${s.targetRpeMax && s.targetRpeMax !== s.targetRpe && !singleTarget(s) ? `-${s.targetRpeMax}` : ''}` : '');
 
 const prescriptionText = (g: DayGroupView): string => {
   if (g.instance.arm) {
@@ -61,6 +64,10 @@ const prescriptionText = (g: DayGroupView): string => {
     const vol = first ? `${g.sets.length}×${first.seconds ? `${first.seconds}초` : first.reps}` : '세트·반복 원본 누락';
     const inten = a.rpeRange ? `@${a.rpeRange[0]}~${a.rpeRange[1]}` : a.rpe !== null ? `@${a.rpe}` : a.percent1rm !== null ? `${a.percent1rm}%` : 'RPE 원본 누락';
     return `${vol} ${inten}`;
+  }
+  if (g.instance.myo) {
+    const [act, mini] = g.instance.groups;
+    return `Myo-reps 활성 ${act?.reps ?? 15}회 + 미니 ${mini?.count ?? 3}×${mini?.reps ?? 5} @${act?.targetRpe ?? 9}`;
   }
   // 세트 수는 처방 원본이 아니라 그날 실제로 남은 세트(합치기·일정 변경으로 줄거나 늘 수 있음)로 센다
   const sameType = (t: string) => g.instance.groups.filter((x) => x.type === t).length;
@@ -72,7 +79,7 @@ const prescriptionText = (g: DayGroupView): string => {
     // Backoff 정책이 적용되면 세트에 실린 목표(@6~6.5)를 보여 준다
     const ps = x.type === 'backoff' ? g.sets.find((s) => s.type === 'backoff') : undefined;
     const y = ps && ps.targetRpe !== undefined && ps.targetRpeMax !== undefined ? { ...x, targetRpeMin: ps.targetRpe, targetRpeMax: ps.targetRpeMax } : x;
-    const rpe = y.targetRpeMin !== undefined && y.targetRpeMin !== y.targetRpeMax ? `@${y.targetRpeMin}~${y.targetRpeMax}` : y.targetRpe !== undefined ? `@${y.targetRpe}` : '';
+    const rpe = singleTarget(x) ? `@${x.targetRpe}` : y.targetRpeMin !== undefined && y.targetRpeMin !== y.targetRpeMax ? `@${y.targetRpeMin}~${y.targetRpeMax}` : y.targetRpe !== undefined ? `@${y.targetRpe}` : '';
     const name = x.type === 'top' ? 'Top ' : x.type === 'backoff' ? 'Backoff ' : '';
     return [`${name}${count}×${reps} ${rpe}`.trim()];
   }).join(' + ');
@@ -328,6 +335,35 @@ const RpeCells = ({ value, onChange, lo, hi, cap, disabled }: { value: number | 
   </div>
 );
 
+/** 체감 4단계(쉬움·적당·힘듦·한계 = RPE 7.5·8·8.5·9.5). 숫자 RPE로도 바꿔 넣을 수 있다 */
+const FeelPicker = ({ value, onChange, cap, lo, hi, disabled }: { value: number | null; onChange: (v: number | null) => void; cap?: number; lo?: number; hi?: number; disabled?: boolean }) => {
+  const [numeric, setNumeric] = useState(value !== null && !Object.values(FEEL_RPE).includes(value));
+  if (numeric) return (
+    <div>
+      <RpeCells value={value} onChange={onChange} lo={lo} hi={hi} cap={cap} disabled={disabled} />
+      <button type="button" className="mt-1 h-11 text-[12px] text-dust underline underline-offset-2" onClick={() => setNumeric(false)}>체감 4단계로 입력</button>
+    </div>
+  );
+  return (
+    <div>
+      <div role="radiogroup" aria-label="체감" className="grid grid-cols-4 gap-1.5">
+        {FEELS.map((f) => {
+          const v = FEEL_RPE[f];
+          const sel = value === v;
+          return (
+            <button key={f} type="button" role="radio" aria-checked={sel} disabled={disabled} onClick={() => onChange(sel ? null : v)}
+              className={cx('press flex min-h-[52px] flex-col items-center justify-center rounded-lg px-1', sel ? (cap !== undefined && v > cap ? 'bg-p25 text-white' : 'bg-chalk text-iron') : 'bg-iron text-chalk')}>
+              <span className="text-[15px] font-bold">{FEEL_KO[f]}</span>
+              <span className={cx('text-[11px]', sel ? 'opacity-80' : 'text-dust')}>{FEEL_HINT[f]}</span>
+            </button>
+          );
+        })}
+      </div>
+      <button type="button" className="mt-1 h-11 text-[12px] text-dust underline underline-offset-2" onClick={() => setNumeric(true)}>RPE 숫자로 입력</button>
+    </div>
+  );
+};
+
 /** 큰 숫자 입력 + 양옆 −/+ */
 const BigNumber = ({ value, onChange, onStep, step, unit, label, size = 'lg', disabled }: {
   value: string; onChange: (v: string) => void; onStep: (d: number) => void; step: number; unit: string; label: string; size?: 'lg' | 'md'; disabled?: boolean;
@@ -543,7 +579,7 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
           <div className="mt-1"><BigNumber value={weight} onChange={setWeight} onStep={bumpW} step={inc} unit={wu} label={`${labelOf(active)} 중량`} disabled={disabled} /></div>
           <div className="mx-auto mt-1 max-w-[220px]"><BigNumber value={reps} onChange={setReps} onStep={bumpR} step={1} unit={unit} label={`${labelOf(active)} ${active.seconds ? '유지 시간' : '반복수'}`} size="md" disabled={disabled} /></div>
           {withQ && <div className="mt-3"><QualityPicker value={quality} onChange={setQuality} disabled={disabled} /></div>}
-          <div className="mt-3"><RpeCells value={rpe} onChange={setRpe} lo={active.targetRpe} hi={active.targetRpeMax} cap={active.rpeCap} disabled={disabled} /></div>
+          <div className="mt-3"><FeelPicker value={rpe} onChange={setRpe} lo={active.targetRpe} hi={singleTarget(active) ? active.targetRpe : active.targetRpeMax} cap={active.rpeCap} disabled={disabled} /></div>
           {rpe !== null && rpe > active.rpeCap
             ? <p className="mt-1.5 text-[12px] leading-[1.45] text-p25">상한 @{active.rpeCap}을 넘습니다. 기록은 그대로 남고 다음 세트는 감량을 제안합니다.</p>
             : <p className="mt-1.5 text-[11px] leading-[1.45] text-dust">{rpeCaption(g, active, qMode)}</p>}
@@ -593,7 +629,9 @@ const rpeCaption = (g: DayGroupView, s: PlannedSet, qMode: boolean): string => {
     const ref = gs?.targetRpeMin !== undefined && gs.targetRpeMax !== undefined ? `@${gs.targetRpeMin}~${gs.targetRpeMax}` : `@${targetRpe(s)}`;
     return `RPE는 선택 입력입니다. 참고 강도 ${ref}, 마지막 ≤${s.rpeCap}. 반복수와 수행 품질로 진행합니다`;
   }
-  return `밑줄은 목표 RPE ${targetRpe(s)}`;
+  if (g.instance.scheme === 'band' && s.type === 'top') return `목표 @${s.targetRpe}(적당). 이 체감으로 오늘 백오프와 다음 주 Top이 정해집니다`;
+  if (g.instance.scheme === 'band' && s.type === 'backoff') return `목표 @${s.targetRpe}. 힘듦이 두 번 나오면 남은 세트는 끝냅니다(상한 @${s.rpeCap})`;
+  return `목표 RPE ${targetRpe(s)}. 애매하면 더 힘든 쪽을 고르세요`;
 };
 
 /** ARM 입력 구역: 왼팔·오른팔 중량을 함께 넣는다 */
@@ -669,7 +707,7 @@ const ArmTable = ({ db, g, date, focused, disabled, onEdit }: {
           <div className="mb-1.5 flex justify-end"><UnitToggle db={db} ex={g.exercise} disabled={disabled} /></div>
           <div className="flex gap-3">{kgField(separate ? '왼팔' : '중량', left, setLeft)}{separate && kgField('오른팔', right, setRight)}</div>
           <div className="mx-auto mt-2 max-w-[220px]"><BigNumber value={reps} onChange={setReps} onStep={(d) => setReps(String(Math.max(0, (Number(reps) || 0) + d)))} step={1} unit={isStatic ? '초' : '회'} label={`${idx + 1}세트 ${isStatic ? '유지 시간' : '반복수'}`} size="md" disabled={disabled} /></div>
-          <div className="mt-3"><RpeCells value={rpe} onChange={setRpe} lo={active.targetRpe} hi={active.targetRpeMax} disabled={disabled} /></div>
+          <div className="mt-3"><FeelPicker value={rpe} onChange={setRpe} lo={active.targetRpe} hi={singleTarget(active) ? active.targetRpe : active.targetRpeMax} disabled={disabled} /></div>
           {advice && (
             <div className="mt-2 rounded-lg bg-iron px-3 py-2 text-[12.5px] leading-[1.45]">
               {Object.keys(advice.loads).length > 0 && <div className="num-d font-semibold">추천 {separate ? `왼 ${advice.loads.L !== undefined ? fmtW(advice.loads.L, eu) : '—'} · 오 ${advice.loads.R !== undefined ? fmtW(advice.loads.R, eu) : '—'}` : fmtW(advice.loads.both as number, eu)}</div>}
@@ -1079,7 +1117,9 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
   // 운동별 기본 휴식(사용자 지정 가능). ARM은 RPE 9 이상 3분 30초, 그 외 2분 30초
   const lastEx = lastSet ? db.exercises[lastSet.exerciseId] : undefined;
   const lastRoutine = lastSet?.instanceId ? armRoutineItem(db.instances[lastSet.instanceId]?.arm?.routine?.key ?? '') : undefined;
-  const restTarget = !lastSet ? 0 : lastRoutine ? armRoutineRest(lastRoutine) : lastSet.exerciseId.startsWith('arm:') ? ((lastSet.rpe ?? 0) >= 9 ? 210 : 150) : restOf(lastEx);
+  const lastInst = lastSet?.instanceId ? db.instances[lastSet.instanceId] : undefined;
+  const myoMore = !!lastInst?.myo && Object.values(db.plannedSets).some((x) => x.instanceId === lastInst.id && x.status === 'planned');
+  const restTarget = !lastSet ? 0 : myoMore ? 20 : lastRoutine ? armRoutineRest(lastRoutine) : lastSet.exerciseId.startsWith('arm:') ? ((lastSet.rpe ?? 0) >= 9 ? 210 : 150) : restOf(lastEx);
   const restRange = lastEx && !lastSet?.exerciseId.startsWith('arm:') ? (lastEx.restSec ? undefined : restGuide(lastEx).range) : undefined;
   const moreToDo = groups.some(hasOpen);
 

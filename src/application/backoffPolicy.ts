@@ -26,7 +26,8 @@ const live = (db: Db, pred: (p: PerformedSet) => boolean) =>
  */
 export const policyFor = (db: Db, instanceId: string): ActivePolicy | null => {
   const inst = db.instances[instanceId];
-  if (!inst || inst.model !== 'top_backoff' || inst.deload) return null;
+  // 체감 4단계 처방은 자체 규칙(band)으로 백오프를 정한다
+  if (!inst || inst.model !== 'top_backoff' || inst.deload || inst.scheme === 'band') return null;
   const bp = bpSettings(db);
   const firstBo = live(db, (p) => p.instanceId === instanceId && p.type === 'backoff' && p.plannedSetId !== null)[0];
   if (firstBo) {

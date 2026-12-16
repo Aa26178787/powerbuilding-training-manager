@@ -287,7 +287,7 @@ describe('원판 계산 적용 범위', () => {
   it('바벨 운동만 원판 계산(설정의 바 무게), 스미스·플레이트 머신·케이블은 제외', () => {
     const db = makeDb();
     const bars = DEFAULT_EXERCISES.filter((e) => e.equipment === 'barbell');
-    expect(bars.map((e) => e.id).sort()).toEqual(['comp_bench', 'comp_squat', 'comp_sumo', 'conv_dl', 'decline_press', 'highbar_squat', 'hip_thrust', 'larsen_bench', 'ohp', 'paused_conv', 'paused_sumo', 'rdl', 'sng_bench']);
+    expect(bars.map((e) => e.id).sort()).toEqual(['close_grip_bench', 'comp_bench', 'comp_squat', 'comp_sumo', 'conv_dl', 'decline_press', 'highbar_squat', 'hip_thrust', 'larsen_bench', 'ohp', 'pause_squat', 'paused_conv', 'paused_sumo', 'rdl', 'sng_bench']);
     for (const e of bars) expect(plateSetup(e, db.settings)).toEqual({ base: 20 });
     expect(plateSetup(db.exercises.incline_smith, db.settings)).toBeNull();
     expect(plateSetup(db.exercises.linear_row, db.settings)).toBeNull();
@@ -302,9 +302,9 @@ describe('원판 계산 적용 범위', () => {
   });
   it('라이브러리에서 장비를 바벨로 바꾸면 원판 계산 대상이 되고, 바 무게를 따로 정할 수 있다', () => {
     let db = makeDb();
-    const base = { name: 'Close-grip Bench', category: 'arms', slotId: 'triceps', equipment: 'barbell' as const, increment: 2.5, primaryMuscles: ['triceps'], secondaryMuscles: ['chest'], unilateral: false };
+    const base = { name: 'Custom CG Bench', category: 'arms', slotId: 'triceps', equipment: 'barbell' as const, increment: 2.5, primaryMuscles: ['triceps'], secondaryMuscles: ['chest'], unilateral: false };
     db = run(db, saveExercise(db, { ...base, barWeight: 15 }, makeCtx()));
-    const ex = Object.values(db.exercises).find((e) => e.name === 'Close-grip Bench')!;
+    const ex = Object.values(db.exercises).find((e) => e.name === 'Custom CG Bench')!;
     expect(ex.barbell).toBe(true);
     expect(plateSetup(ex, db.settings)).toEqual({ base: 15 });
     db = run(db, saveExercise(db, { ...base, id: ex.id, equipment: 'cable', barWeight: undefined }, makeCtx()));

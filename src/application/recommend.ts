@@ -5,6 +5,7 @@ import { LB, lbStepFor, unitOfEx } from '../domain/units';
 import type { Db, Exercise, ISODate, PerformedSet, PlannedSet } from '../domain/types';
 import { recommendBackoff } from '../engine/backoff';
 import { evaluateBackoffFatigue, recommendNextBackoffSet, recommendPolicyBackoff, PolicyBackoff } from '../engine/backoffPolicy';
+import { bandBackoff, bandNextBackoff, BAND_VERSION, FEEL_KO } from '../engine/band';
 import { driftHistory, MERGE_SECOND_FIRST_LIMIT, mergedSecondComp, policyFor, withPolicyTarget } from './backoffPolicy';
 import { effortModeOf, isQualityMode } from '../domain/effort';
 import { BACKOFF_LAST_GUIDE } from '../domain/defaults';
@@ -168,7 +169,7 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
     return ownStart(db, ex, set.repMin ?? set.reps ?? 2, set.targetRpe ?? 5.5, bw, 'start') ?? calibrate(set.repMin ?? 2, set.targetRpe ?? 5.5, ex);
   }
   if (set.type === 'top') {
-    const ov = st?.lastDecision?.backoffOverload;
+    const ov = inst.scheme === 'band' ? undefined : st?.lastDecision?.backoffOverload;
     if (st?.nextLoad != null && ov && !ov.chosen && ov.streak >= 2 && ov.holdLoad != null && ov.holdLoad < st.nextLoad) {
       return { load: st.nextLoad, kind: 'progression', method: 'progression', confidence: 'record', choice: { increase: st.nextLoad, hold: ov.holdLoad, reasons: ov.reasons },
         message: `Top은 성공했지만 Backoff 과부하가 ${ov.streak}회 연속입니다(${ov.reasons.join(', ')}). 증량 ${st.nextLoad}kg과 유지 ${ov.holdLoad}kg 중 고르세요` };
@@ -178,9 +179,31 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
   }
   if (set.type === 'backoff') {
     const top = done.find((p) => p.type === 'top');
-    if (!top || top.weight === null || top.reps === undefined || top.rpe === undefined) return { load: null, kind: 'none', message: 'Top Set의 중량·반복·RPE를 기록하면 계산합니다' };
+    // 체감 4단계 디로드 주: Top 없이 백오프만. 다음 Top 중량(@8 적당)에서 백오프를 계산하고 90%로(감싸는 함수가 적용)
+    if (inst.scheme === 'band' && inst.deload && !top) {
+      const topSpec = inst.groups.find((g) => g.type === 'top');
+      const topReps = topSpec?.reps ?? 3;
+      const topLoad = st?.nextLoad ?? ownStart(db, ex, topReps, 8, bw, 'top')?.load ?? null;
+      if (topLoad === null || topLoad === undefined) return { load: null, kind: 'none', message: '디로드 주: 기록이 없어 가볍게 시작하세요' };
+      const b = bandBackoff({ topWeight: topLoad, topReps, topRpe: 8, reps: targetReps, targetRpe, step: stepOf(db, ex), bodyweight: bwArg });
+      return { load: b.load, kind: 'progression', message: `디로드 기준 백오프(다음 Top ${topLoad}kg 적당 기준)` };
+    }
+    if (!top || top.weight === null || top.reps === undefined || top.rpe === undefined) return { load: null, kind: 'none', message: inst.scheme === 'band' ? 'Top 세트의 중량·반복·체감을 기록하면 계산합니다' : 'Top Set의 중량·반복·RPE를 기록하면 계산합니다' };
     const backoffs = done.filter((p) => p.type === 'backoff');
     const lastBo = backoffs[backoffs.length - 1];
+    // 체감 4단계: 첫 백오프는 Top 기록에서, 그 뒤는 힘듦·한계 횟수로
+    if (inst.scheme === 'band') {
+      const step = stepOf(db, ex);
+      const remaining = Object.values(db.plannedSets).filter((s) => s.instanceId === inst.id && s.type === 'backoff' && s.status === 'planned').length;
+      const total = Object.values(db.plannedSets).filter((s) => s.instanceId === inst.id && s.type === 'backoff' && s.status !== 'removed' && s.status !== 'excused').length;
+      if (!lastBo || lastBo.weight === null) {
+        const b = bandBackoff({ topWeight: top.weight, topReps: top.reps, topRpe: top.rpe, reps: targetReps, targetRpe, step, bodyweight: bwArg });
+        return { load: b.load, kind: 'backoff', round: { raw: b.raw, mode: 'floor', step }, basis: { targetReps, targetRpe, raw: b.raw },
+          message: `Top ${top.weight}kg×${top.reps} 체감 ${FEEL_KO[b.feel]} → Top의 ${Math.round(b.ratio * 1000) / 10}%로 ${targetReps}회 @${targetRpe}`, detail: { formulaVersion: BAND_VERSION, ...b } };
+      }
+      const a = bandNextBackoff({ load: lastBo.weight, rpes: backoffs.map((p) => p.rpe).filter((x): x is number => x !== undefined), remaining, step });
+      return { load: a.load, kind: 'next_set', message: a.reason, offerStop: a.offerStop, action: a.action, progress: { done: backoffs.length, total, predictedFinal: null, confidence: 'normal', warnings: [] }, detail: { formulaVersion: BAND_VERSION, ...a } };
+    }
     const pol = ex.loadMode === 'external' ? policyFor(db, inst.id) : null;
     if (pol && !backoffs.length) {
       // 1~6단계: RTS(개인계수) → 비율 상한 → 마지막에 내림
@@ -225,6 +248,10 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
     }
     const a = recommendNextSetLoad({ load: lastBo.weight, reps: targetReps, lastRpe: lastBo.rpe, targetRpe, rpeCap: set.rpeCap, drift, increment: stepOf(db, ex), reduceRounding: modeOf(db, ex, 'reduce'), increaseRounding: modeOf(db, ex, 'next_set'), isFirstSet: backoffs.length === 1, bodyweight: bwArg });
     return { load: a.load, kind: 'next_set', message: a.reason, offerStop: a.offerStop, action: a.action, detail: { ...a } };
+  }
+  // Myo-reps: 활성 세트 뒤 미니 세트는 같은 중량, 20초 휴식
+  if (inst.myo && last && last.weight !== null) {
+    return { load: last.weight, kind: 'next_set', action: 'keep', message: `Myo-reps 미니 세트: 20초 쉬고 같은 중량으로 ${set.reps ?? 5}회` };
   }
   // straight / volume: 세션 안에서는 직전 세트 RPE로 보정. 첫 작업 세트 뒤에는 가벼우면 올리는 것도 제안
   if (last && last.weight !== null) {

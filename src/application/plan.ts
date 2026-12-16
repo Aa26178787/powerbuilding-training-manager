@@ -56,7 +56,7 @@ const buildDay = (db: Db, v: ProgramVersion, day: ProgramDayTemplate, date: ISOD
     const inst: PrescriptionInstance = {
       id: `pb:${date}:${item.id}`, workoutId: workout.id, track: 'pb', exerciseId,
       exerciseName: ex?.name ?? exerciseId, ...(slotId ? { slotId } : {}), ...(slotId && item.slotId && slotId !== item.slotId ? { fromSlotId: item.slotId } : {}), itemId: item.id, order: idx * 10, model: item.model, groups: structuredClone(item.groups),
-      required: item.required, dpCriterion: item.dpCriterion, ...(item.practice ? { practice: true } : {}), originalDate: date, rev: 1,
+      required: item.required, dpCriterion: item.dpCriterion, ...(item.practice ? { practice: true } : {}), ...(item.scheme ? { scheme: item.scheme } : {}), ...(item.myo ? { myo: true } : {}), originalDate: date, rev: 1,
     };
     instances.push(inst);
     expandGroups(item.groups).forEach((s, i) => sets.push({

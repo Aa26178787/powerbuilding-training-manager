@@ -108,6 +108,10 @@ export interface PrescriptionTemplate {
   note?: string;
   /** 기술 연습(진행 판정·계수 학습·다음 중량에 반영하지 않음) */
   practice?: boolean;
+  /** 체감 4단계 진행(Top 체감으로 다음 주 Top과 오늘 백오프를 정함) */
+  scheme?: 'band';
+  /** Myo-reps: 첫 세트가 활성 세트, 나머지는 같은 중량 미니 세트(20초 휴식) */
+  myo?: boolean;
 }
 
 export interface ProgramDayTemplate {
@@ -185,6 +189,8 @@ export interface PrescriptionInstance {
   dpCriterion?: 'all_sets' | 'last_set';
   /** 기술 연습 처방 */
   practice?: boolean;
+  scheme?: 'band';
+  myo?: boolean;
   /** 다른 부위·패턴 슬롯으로 바꾼 경우 원래 프로그램 슬롯 */
   fromSlotId?: string;
   /** 이 세션에서 이 운동을 어떻게 했는지 사용자 메모 */
@@ -515,6 +521,8 @@ export interface Settings {
   armSideMode: 'separate' | 'both';
   /** 다음에 배정할 ARM Day의 순번(0부터, 전체 108일 기준) */
   armCursor: number;
+  /** 체감 4단계 새 루틴 시작일(정기 디로드 계산 기준) */
+  bandStart?: ISODate;
   /** 새 팔씨름 루틴(ARM SYSTEM 대체): 시작일부터 월~금 자동 생성 */
   armRoutine?: { start: ISODate; active: boolean; version: string };
   lastBackupAt: ISODateTime | null;

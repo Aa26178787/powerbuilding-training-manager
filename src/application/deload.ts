@@ -1,6 +1,6 @@
 // 디로드: 트리거 판정용 데이터 수집, 제안 상태, 적용·취소
 import type { Db, DeloadPeriod, ISODate, Patch, PerformedSet, PlannedSet, PrescriptionInstance } from '../domain/types';
-import { DELOAD, deloadSetCount, detectDeload, DeloadTrigger, LiftPoint, PainSession } from '../engine/deload';
+import { DELOAD, deloadSetCount, detectDeload, DeloadTrigger, LiftPoint, PainSession, TopPoint } from '../engine/deload';
 import { conservativeE1RM, validateSetInput } from '../engine/e1rm';
 import { addDays } from '../engine/dates';
 import { Ctx, fail } from './ctx';
@@ -46,7 +46,23 @@ const lastDeloadEnd = (db: Db): ISODate | null => {
   return ends[ends.length - 1] ?? null;
 };
 
-const sigOf = (ts: DeloadTrigger[]) => ts.map((t) => (t.kind === 'pain' ? `pain:${t.exerciseId}:${t.dates.join(',')}` : `drop:${t.lifts.map((l) => `${l.exerciseId}@${l.date}`).join(',')}`)).sort().join('|');
+const sigOf = (ts: DeloadTrigger[]) => ts.map((t) => (t.kind === 'pain' ? `pain:${t.exerciseId}:${t.dates.join(',')}`
+  : t.kind === 'stall' ? `stall:${t.exerciseId}:${t.dates.join(',')}`
+  : t.kind === 'periodic' ? `periodic:${t.since}`
+  : `drop:${t.lifts.map((l) => `${l.exerciseId}@${l.date}`).join(',')}`)).sort().join('|');
+
+/** 체감 4단계 메인 리프트의 세션별 Top 판정(힘듦 이상·반복 미달이면 유지·감소) */
+export const bandTopSeries = (db: Db): Record<string, TopPoint[]> => {
+  const out: Record<string, TopPoint[]> = {};
+  for (const p of live(db)) {
+    if (p.type !== 'top' || !p.instanceId || p.rpe === undefined) continue;
+    const inst = db.instances[p.instanceId];
+    if (!inst || inst.scheme !== 'band' || inst.deload) continue;
+    const target = Object.values(db.plannedSets).find((x) => x.id === p.plannedSetId)?.reps ?? p.reps ?? 0;
+    (out[p.exerciseId] ??= []).push({ date: p.sessionDate, held: p.rpe >= 8.5 || (p.reps ?? 0) < target });
+  }
+  return out;
+};
 
 export interface DeloadState {
   /** 지금 적용 중인 디로드(오늘이 기간 안일 때) */
@@ -60,13 +76,15 @@ export const deloadState = (db: Db, today: ISODate): DeloadState => {
   const a = db.settings.deload?.active;
   const active = a && a.from <= today && today <= a.to ? { from: a.from, to: a.to, appliedAt: a.appliedAt, reason: a.reason } : null;
   if (active || (a && today < a.from)) return { active: active ?? { from: a!.from, to: a!.to, appliedAt: a!.appliedAt, reason: a!.reason }, triggers: [], sig: '' };
-  const triggers = detectDeload({ pain: painSessions(db), lifts: mainLiftSeries(db), today, lastDeloadEnd: lastDeloadEnd(db) });
+  const triggers = detectDeload({ pain: painSessions(db), lifts: mainLiftSeries(db), today, lastDeloadEnd: lastDeloadEnd(db), tops: bandTopSeries(db), bandStart: db.settings.bandStart ?? null });
   const sig = sigOf(triggers);
   return { active: null, triggers: sig && sig === db.settings.deload?.dismissedSig ? [] : triggers, sig };
 };
 
 export const triggerText = (db: Db, t: DeloadTrigger): string => t.kind === 'pain'
   ? `${db.exercises[t.exerciseId]?.name ?? t.exerciseId}: 최근 두 세션 연속 통증 태그`
+  : t.kind === 'stall' ? `${db.exercises[t.exerciseId]?.name ?? t.exerciseId}: Top이 2주 연속 유지·감소(힘듦 이상 또는 반복 미달)`
+  : t.kind === 'periodic' ? `정기 디로드: 마지막 디로드(또는 루틴 시작) 뒤 ${t.weeks}주`
   : `성과 하락: ${t.lifts.map((l) => `${db.exercises[l.exerciseId]?.name ?? l.exerciseId} e1RM ${l.latest.toFixed(1)}kg(3주 최고 ${l.peak.toFixed(1)}kg, −${l.dropPct}%)`).join(', ')}`;
 
 /**
@@ -102,7 +120,10 @@ export const applyDeload = (db: Db, ctx: Ctx, reason: string, from?: ISODate): P
     const top = sorted.filter((s) => s.type === 'top');
     const rest = sorted.filter((s) => s.type !== 'top');
     const keep = deloadSetCount(rest.length);
-    for (const s of top) plannedSets.push({ ...s, targetRpe: DELOAD.mainTopRpe, targetRpeMax: DELOAD.mainTopRpeMax, rpeCap: DELOAD.mainCap, rev: s.rev + 1 });
+    // 체감 4단계 처방은 Top 없이 백오프만(세트 절반, 평소의 90%)
+    for (const s of top) plannedSets.push(inst.scheme === 'band'
+      ? { ...s, status: 'removed', statusReason: '디로드: Top 없이 백오프만', rev: s.rev + 1 }
+      : { ...s, targetRpe: DELOAD.mainTopRpe, targetRpeMax: DELOAD.mainTopRpeMax, rpeCap: DELOAD.mainCap, rev: s.rev + 1 });
     rest.forEach((s, i) => plannedSets.push(i < keep
       ? { ...s, targetRpe: DELOAD.accRpe, targetRpeMax: DELOAD.accRpeMax, rpeCap: DELOAD.accCap, rev: s.rev + 1 }
       : { ...s, status: 'removed', statusReason: '디로드: 세트 절반', rev: s.rev + 1 }));

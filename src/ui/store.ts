@@ -1,5 +1,5 @@
 // UI 상태 저장소: 메모리 Db + IndexedDB 반영 + 다중 탭 단일 쓰기 권한
-import { applyPullupSplit, applySumoMain, MIGRATION_PULLUP_SPLIT, MIGRATION_SUMO_MAIN, applyV192, dpRecheckTargets, isFreshInstall, migrateNames, migrateV19B, migrateV19C, migrateV19D, MIGRATION_V19E, V192_KEY } from '../application/migrate';
+import { applyBandProgram, applyPullupSplit, applySumoMain, MIGRATION_BAND, MIGRATION_PULLUP_SPLIT, MIGRATION_SUMO_MAIN, applyV192, dpRecheckTargets, isFreshInstall, migrateNames, migrateV19B, migrateV19C, migrateV19D, MIGRATION_V19E, V192_KEY } from '../application/migrate';
 import { evaluateProgression } from '../application/session';
 import { useSyncExternalStore } from 'react';
 import type { IDBPDatabase } from 'idb';
@@ -99,6 +99,8 @@ export const initApp = async () => {
     if (!db.settings.migrations?.includes(MIGRATION_PULLUP_SPLIT)) { const p = applyPullupSplit(db, makeCtx()); await commitPatch(idb, p); db = applyPatch(db, p); }
     // 데드리프트 메인을 스모로(사용자 결정, 오늘부터): 화 Comp Sumo, 금 Paused Sumo·힙 쓰러스트
     if (!db.settings.migrations?.includes(MIGRATION_SUMO_MAIN)) { const p = applySumoMain(db, makeCtx()); await commitPatch(idb, p); db = applyPatch(db, p); }
+    // 새 루틴(사용자 설문, 내일부터): 체감 4단계 Top 3회 + 백오프, 올드스쿨 보조
+    if (!db.settings.migrations?.includes(MIGRATION_BAND)) { const p = applyBandProgram(db, makeCtx()); await commitPatch(idb, p); db = applyPatch(db, p); }
     // 새 팔씨름 루틴(사용자 결정, 2026-12-14부터 ARM SYSTEM 대체). 한 번만
     if (!db.settings.migrations?.includes(MIGRATION_ARM_ROUTINE)) { const p = applyArmRoutine(db, makeCtx()); await commitPatch(idb, p); db = applyPatch(db, p); }
     // 표시 이름 정리(Competition → Comp). 사용자가 바꾼 이름은 그대로

@@ -3,6 +3,19 @@
 // 수치(5%, 21일, 90%, 절반)는 연구로 정해진 값이 아니라 그 근거를 바탕으로 한 설계값이다.
 export const DELOAD_VERSION = 'deload-1.0.0';
 
+export const BAND_DELOAD = { periodicWeeks: 8 } as const;
+export interface TopPoint { date: string; held: boolean }
+
+/** 같은 리프트의 최근 두 Top이 모두 유지·감소 판정이면 트리거 */
+export const stallTrigger = (byLift: Record<string, TopPoint[]>): DeloadTrigger[] => {
+  const out: DeloadTrigger[] = [];
+  for (const [exerciseId, pts] of Object.entries(byLift)) {
+    const s = [...pts].sort((a, b) => a.date.localeCompare(b.date)).slice(-2);
+    if (s.length === 2 && s.every((x) => x.held)) out.push({ kind: 'stall', exerciseId, dates: s.map((x) => x.date) });
+  }
+  return out;
+};
+
 export const DELOAD = {
   /** 성과 하락 기준: 최근 기록이 직전 3주 최고치보다 5% 넘게 낮음 */
   e1rmDropPct: 0.05,
@@ -30,6 +43,10 @@ export interface PainSession { date: string; pain: boolean }
 
 export type DeloadTrigger =
   | { kind: 'pain'; exerciseId: string; dates: string[] }
+  /** 체감 4단계 메인 리프트의 Top이 2주 연속 유지·감소(힘듦·한계·반복 실패) */
+  | { kind: 'stall'; exerciseId: string; dates: string[] }
+  /** 정기: 마지막 디로드(또는 루틴 시작) 뒤 8주 */
+  | { kind: 'periodic'; since: string; weeks: number }
   | { kind: 'e1rm_drop'; lifts: { exerciseId: string; latest: number; peak: number; dropPct: number; date: string }[] };
 
 const dayDiff = (a: string, b: string) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000);
@@ -61,11 +78,18 @@ export const e1rmDropTrigger = (byLift: Record<string, LiftPoint[]>, today: stri
 };
 
 /** 두 트리거를 합친다. 지난 디로드 직후(쿨다운)에는 성과 하락으로 제안하지 않는다 */
-export const detectDeload = (i: { pain: Record<string, PainSession[]>; lifts: Record<string, LiftPoint[]>; today: string; lastDeloadEnd?: string | null }): DeloadTrigger[] => {
+export const detectDeload = (i: { pain: Record<string, PainSession[]>; lifts: Record<string, LiftPoint[]>; today: string; lastDeloadEnd?: string | null; tops?: Record<string, TopPoint[]>; bandStart?: string | null }): DeloadTrigger[] => {
   const out = painTrigger(i.pain);
   const cooling = !!i.lastDeloadEnd && dayDiff(i.today, i.lastDeloadEnd) <= DELOAD.cooldownDays;
   const drop = cooling ? null : e1rmDropTrigger(i.lifts, i.today);
   if (drop) out.push(drop);
+  if (!cooling && i.tops) {
+    // 지난 디로드 뒤의 Top만 본다
+    const after = Object.fromEntries(Object.entries(i.tops).map(([k, v]) => [k, v.filter((p) => !i.lastDeloadEnd || p.date > i.lastDeloadEnd)]));
+    out.push(...stallTrigger(after));
+  }
+  const since = [i.bandStart, i.lastDeloadEnd].filter((x): x is string => !!x).sort().pop();
+  if (i.bandStart && since && i.today >= since && dayDiff(i.today, since) >= BAND_DELOAD.periodicWeeks * 7) out.push({ kind: 'periodic', since, weeks: Math.floor(dayDiff(i.today, since) / 7) });
   return out;
 };
 

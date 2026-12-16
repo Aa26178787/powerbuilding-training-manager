@@ -1,5 +1,6 @@
 // 세션·세트 기록 유스케이스. 실제 수행 기록은 원본 그대로 보존하고 수정·삭제는 이력을 남긴다.
 import type { AuditEvent, SetQuality, Db, ExerciseState, FirstSessionSummary, ProgressionDecisionFastTrack, ISODate, IssueFlag, Patch, PerformedSet, PerformedType, PlannedSet, Recommendation, Session, Side, WorkoutClose } from '../domain/types';
+import { bandNextTop, bandSteps } from '../engine/band';
 import { decideProgression, PROGRESSION_VERSION } from '../engine/progression';
 import { fastTrackLoad, INITIAL_LOAD_VERSION } from '../engine/initialLoad';
 import { Ctx, applyPatch, fail, mergePatches } from './ctx';
@@ -259,9 +260,28 @@ export const evaluateProgression = (db: Db, instanceId: string, ctx: Ctx): Patch
   const g = inst.groups[0];
   // 같은 처방을 다시 판정할 때(기록 수정 등)는 직전 판정 이전의 연속 실패 수에서 다시 계산한다
   const baseStreak = prev?.lastDecision?.instanceId === instanceId ? (prev.lastDecision.prevFailStreak ?? 0) : (prev?.failStreak ?? 0);
+  // 체감 4단계: Top 체감으로 다음 주 Top(백오프 과부하·Fast-track 없음)
+  if (inst.scheme === 'band') {
+    const top = done.find((p) => p.type === 'top');
+    const spec = inst.groups.find((x) => x.type === 'top');
+    if (!top || top.weight === null || top.reps === undefined || top.rpe === undefined) return {};
+    const { big, small } = bandSteps(ex.pattern);
+    const b = bandNextTop({ weight: top.weight, reps: top.reps, targetReps: spec?.reps ?? top.reps, rpe: top.rpe, big, small, step: stepOf(db, ex),
+      bodyweight: ex.loadMode === 'bodyweight_plus' ? (top.bodyweight ?? db.settings.bodyweight ?? undefined) : undefined });
+    const learnedB = learnFromInstance(db, instanceId, ctx);
+    const state: ExerciseState = {
+      ...prev, exerciseId: ex.id, k: learnedB.k ?? prev?.k ?? 1, nextLoad: b.nextLoad, failStreak: b.action === 'hold_or_reduce' ? baseStreak + 1 : 0,
+      lastDecision: { action: b.action, nextLoad: b.nextLoad, failStreak: b.action === 'hold_or_reduce' ? baseStreak + 1 : 0, reason: b.reason, decidedAt: ctx.now, instanceId, prevFailStreak: baseStreak },
+      updatedAt: ctx.now,
+    };
+    return mergePatches(learnedB.patch, { put: { exStates: [state] } });
+  }
+  // Myo-reps: 활성 세트(첫 세트)만으로 판정
+  const judged = inst.myo ? done.slice(0, 1) : done;
+  const plannedCount = inst.myo ? 1 : sets.length;
   const r = decideProgression({
-    model: inst.model, sets: done.map((p) => ({ weight: p.weight, reps: p.reps, rpe: p.rpe, flags: p.flags, type: p.type, quality: p.quality })), effortMode: effortModeOf(ex),
-    plannedCount: sets.length, targetReps: g.reps, repMin: g.repMin, repMax: g.repMax, rpeCap: g.rpeCap, targetRpeMax: g.targetRpeMax ?? g.targetRpe, increment: incrementOf(db, ex),
+    model: inst.model, sets: judged.map((p) => ({ weight: p.weight, reps: p.reps, rpe: p.rpe, flags: p.flags, type: p.type, quality: p.quality })), effortMode: effortModeOf(ex),
+    plannedCount, targetReps: g.reps, repMin: g.repMin, repMax: g.repMax, rpeCap: g.rpeCap, targetRpeMax: g.targetRpeMax ?? g.targetRpe, increment: incrementOf(db, ex),
     prevFailStreak: baseStreak, dpCriterion: inst.dpCriterion,
     bodyweight: ex.loadMode === 'bodyweight_plus' ? (done[0].bodyweight ?? db.settings.bodyweight ?? undefined) : undefined,
   });

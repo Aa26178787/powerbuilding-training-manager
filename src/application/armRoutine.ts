@@ -23,14 +23,15 @@ export const waveOf = (start: ISODate, date: ISODate): { wave: 1 | 2 | 3; cycle:
 };
 
 const setsFor = (item: ArmRoutineItem, wave: 1 | 2 | 3): Pick<PlannedSet, 'type' | 'reps' | 'repMin' | 'repMax' | 'seconds' | 'targetRpe' | 'targetRpeMax' | 'rpeCap'> => {
-  if (item.kind === 'static') return { type: 'arm_static', seconds: item.seconds ?? 10, targetRpe: 8, targetRpeMax: 9, rpeCap: 9.5 };
-  if (item.kind === 'curl') return { type: 'arm', reps: item.repMax, repMin: item.repMin, repMax: item.repMax, targetRpe: 8, targetRpeMax: 9, rpeCap: 9.5 };
-  return { type: 'arm', reps: item.waveReps![wave - 1], targetRpe: WAVE_RPE[wave - 1], targetRpeMax: 9, rpeCap: 9.5 };
+  // 단일 목표: 스태틱 @8, 컬 @9, 주종목은 그 주 파동 RPE(+0.5는 판단 허용폭)
+  if (item.kind === 'static') return { type: 'arm_static', seconds: item.seconds ?? 10, targetRpe: 8, targetRpeMax: 8.5, rpeCap: 9.5 };
+  if (item.kind === 'curl') return { type: 'arm', reps: item.repMax, repMin: item.repMin, repMax: item.repMax, targetRpe: 9, targetRpeMax: 9.5, rpeCap: 10 };
+  return { type: 'arm', reps: item.waveReps![wave - 1], targetRpe: WAVE_RPE[wave - 1], targetRpeMax: WAVE_RPE[wave - 1] + 0.5, rpeCap: 9.5 };
 };
 
 export const prescriptionText = (item: ArmRoutineItem, wave: 1 | 2 | 3): string => {
-  if (item.kind === 'static') return `${item.sets}×5~${item.seconds ?? 10}초 @8~9`;
-  if (item.kind === 'curl') return `${item.sets}×${item.repMin}~${item.repMax} @8~9 (상단 반복을 다 채우면 증량)`;
+  if (item.kind === 'static') return `${item.sets}×${item.seconds ?? 10}초 @8`;
+  if (item.kind === 'curl') return `${item.sets}×${item.repMax} @9 (모든 세트 ${item.repMax}회를 채우면 증량)`;
   const reps = item.waveReps![wave - 1];
   const pct = Math.round(rtsPercent(reps + 10 - WAVE_RPE[wave - 1]) * 100);
   return `${item.sets}×${reps} @${WAVE_RPE[wave - 1]} (추정 1RM의 약 ${pct}%, 파동 ${WAVE_LABEL[wave - 1]})`;
@@ -49,7 +50,7 @@ const buildRoutineDay = (db: Db, date: ISODate, weekday: number) => {
       itemId: item.key, order: 1000 + idx * 10, model: 'arm_manual', groups: [], required: false, originalDate: date, rev: 1,
       arm: {
         prescriptionId: item.key, sourcePage: 0, sourceText: prescriptionText(item, wave), rom: item.rom, execution: [...item.execution], notes: [...item.notes],
-        loadNote: null, percent1rm: null, rpe: item.kind === 'heavy' || item.kind === 'medium' ? WAVE_RPE[wave - 1] : 8, rpeRange: [8, 9], sourceMissing: [],
+        loadNote: null, percent1rm: null, rpe: item.kind === 'heavy' || item.kind === 'medium' ? WAVE_RPE[wave - 1] : item.kind === 'curl' ? 9 : 8, rpeRange: null, sourceMissing: [],
         routine: { key: item.key, kind: item.kind, wave, cycle, ...(item.tracked ? { tracked: item.tracked } : {}) }, ...(item.bilateral ? { bilateral: true } : {}),
       },
     };

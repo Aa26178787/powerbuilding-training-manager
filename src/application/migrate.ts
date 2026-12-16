@@ -2,7 +2,7 @@
 import type { Db, Exercise, ExerciseState, Patch, PlannedSet, PrescriptionInstance, PrescriptionTemplate, ProgramDayTemplate, ProgramVersion, SetGroupSpec } from '../domain/types';
 import { CONV_MAIN_ITEM, DEFAULT_EXERCISES, PAUSED_CONV_ITEM, V19C_DAYS } from '../domain/defaults';
 import { dropUntouchedFuture, expandGroups, itemIdOf, nextEffectiveFrom } from './plan';
-import { weekStart } from '../engine/dates';
+import { addDays, weekStart } from '../engine/dates';
 import { Ctx } from './ctx';
 
 export const MIGRATION_V19B = 'v19b-conv-slots';
@@ -375,4 +375,95 @@ export const applySumoMain = (db: Db, ctx: Ctx): Patch => {
   // 오래된 스모 진행값이 남아 있으면 지우고 새로 시작(최근 기록으로 다시 계산)
   const exStates = ['comp_sumo'].map((id) => db.exStates[id]).filter((s): s is ExerciseState => !!s && s.nextLoad != null).map((s) => ({ ...s, nextLoad: null, updatedAt: ctx.now }));
   return { put: { versions: v.put!.versions, ...(exercises.length ? { exercises } : {}), ...(exStates.length ? { exStates } : {}) }, del: v.del, settings: marker };
+};
+
+// ───────── 새 루틴: 체감 4단계 Top 3회 + 백오프, 올드스쿨 보조(사용자 설문, 2026-12-17부터) ─────────
+export const MIGRATION_BAND = 'band-program-v1';
+type G = SetGroupSpec;
+/** 단일 목표 RPE: 화면에는 목표 하나만, 증량 판단은 목표 +0.5까지 */
+const one = (type: G['type'], count: number, reps: number, rpe: number, cap: number): G => ({ type, count, reps, repMin: reps, repMax: reps, targetRpe: rpe, targetRpeMin: rpe, targetRpeMax: rpe + 0.5, rpeCap: cap });
+const bandItem = (id: string, exerciseId: string, topReps: number, boSets: number, boReps: number, boRpe: number): PrescriptionTemplate => ({
+  id, exerciseId, model: 'top_backoff', scheme: 'band', required: true,
+  groups: [one('top', 1, topReps, 8, 9), one('backoff', boSets, boReps, boRpe, 8.5)],
+});
+const straightItem = (id: string, exerciseId: string, sets: number, reps: number, rpe: number, note?: string): PrescriptionTemplate => ({
+  id, exerciseId, model: 'straight_linear', required: true, ...(note ? { note } : {}), groups: [one('straight', sets, reps, rpe, Math.min(10, rpe + 1))],
+});
+/** 보조(품질 기록) 고정 반복: Double Progression으로 상단=하단 */
+const accItem = (id: string, exerciseId: string, sets: number, reps: number, rpe: number, note?: string): PrescriptionTemplate => ({
+  id, exerciseId, model: 'double_progression', required: false, dpCriterion: 'all_sets', ...(note ? { note } : {}), groups: [one('volume', sets, reps, rpe, Math.min(10, rpe + 1))],
+});
+/** Myo-reps: 활성 1×15 @9 + 미니 3×5(20초 휴식). 활성 세트로만 진행 판정 */
+const myoItem = (id: string, exerciseId: string): PrescriptionTemplate => ({
+  id, exerciseId, model: 'double_progression', required: false, dpCriterion: 'all_sets', myo: true,
+  note: 'Myo-reps: 활성 세트 15회(1회 남기고) → 20초 쉬고 5회 × 3. 활성 세트가 15회를 넘으면 다음에 증량',
+  groups: [one('volume', 1, 15, 9, 10), { ...one('volume', 3, 5, 9, 10) }],
+});
+
+export const BAND_DAYS: ProgramDayTemplate[] = [
+  { weekday: 1, label: '월', items: [
+    bandItem('b_mon_squat', 'comp_squat', 3, 3, 5, 7.5),
+    straightItem('b_mon_cgbp', 'close_grip_bench', 3, 6, 8),
+    accItem('b_mon_dipsv', 'dips_volume', 2, 8, 8),
+    straightItem('b_mon_bss', 'bss_db', 2, 8, 8, '다리당 8회. 중량은 덤벨 한 개 무게'),
+  ] },
+  { weekday: 2, label: '화', items: [
+    bandItem('b_tue_sumo', 'comp_sumo', 2, 3, 3, 7),
+    straightItem('b_tue_pull', 'pullup_strength', 3, 3, 8),
+    straightItem('b_tue_dbrow', 'db_row_1arm', 2, 10, 9, '벤치에 손·무릎을 지지하고 팔당 10회'),
+    myoItem('b_tue_legcurl', 'lying_leg_curl'),
+    accItem('b_tue_hlr', 'hlr', 2, 12, 8),
+  ] },
+  { weekday: 3, label: '수', items: [
+    bandItem('b_wed_bench', 'comp_bench', 3, 4, 5, 7.5),
+    straightItem('b_wed_psq', 'pause_squat', 3, 4, 7.5, '하단 시합 깊이에서 2초 정지. 정지 중 무릎·상체 각도 유지'),
+    accItem('b_wed_incline', 'incline_db', 2, 10, 9),
+    myoItem('b_wed_lat', 'db_lateral'),
+  ] },
+  { weekday: 4, label: '목', items: [
+    bandItem('b_thu_dips', 'dips_strength', 3, 2, 6, 7.5),
+    bandItem('b_thu_ohp', 'ohp', 5, 2, 8, 7.5),
+    accItem('b_thu_pulldown', 'lat_pulldown', 2, 10, 9),
+    myoItem('b_thu_rdf', 'rear_delt_fly'),
+    straightItem('b_thu_skull', 'ez_skull', 2, 10, 9),
+  ] },
+  { weekday: 5, label: '금', items: [
+    { ...straightItem('b_fri_psumo', 'paused_sumo', 3, 3, 7.5), note: '바닥에서 출발해 무릎 바로 위에서 2초 정지 후 끝까지. 정지 중 가슴을 들고 흉추를 편 채 버팁니다. 발끝은 시합보다 더 벌리지 않습니다' },
+    straightItem('b_fri_rdl', 'rdl', 2, 6, 8),
+    straightItem('b_fri_bext', 'weighted_back_ext', 2, 8, 8, '원판을 가슴에 안고. 엉덩이로 올라온 뒤 마지막에 흉추까지 펴고 1초 정지'),
+    straightItem('b_fri_pullv', 'pullup_volume', 4, 5, 7.5),
+    accItem('b_fri_crow', 'seated_cable_row', 2, 10, 9),
+  ] },
+];
+/** 반복수가 바뀌어 예전 다음 중량을 쓰면 안 되는 운동(처음엔 추정 1RM에서 다시 계산) */
+const BAND_RESET = ['comp_squat', 'comp_bench', 'comp_sumo', 'dips_strength', 'ohp', 'rdl', 'dips_volume'];
+const BAND_NEW_EX = ['close_grip_bench', 'pause_squat', 'bss_db', 'db_row_1arm', 'db_lateral', 'ez_skull', 'weighted_back_ext', 'paused_sumo'];
+
+/** 새 루틴 적용: 이번 주 버전으로 만들고, 내일부터 손대지 않은 세션만 새 처방으로 다시 생성(오늘 이전·오늘은 그대로) */
+export const applyBandProgram = (db: Db, ctx: Ctx, startDate?: string): Patch => {
+  const start = startDate ?? addDays(ctx.today, 1);
+  const marker = { migrations: [...(db.settings.migrations ?? []), MIGRATION_BAND], bandStart: start };
+  const latest = Object.values(db.versions).sort((a, b) => b.version - a.version)[0];
+  const exercises = DEFAULT_EXERCISES.filter((e) => BAND_NEW_EX.includes(e.id) && !db.exercises[e.id]);
+  if (!latest) return { ...(exercises.length ? { put: { exercises } } : {}), settings: marker };
+  const ps = db.settings.programStart;
+  const effectiveFrom = !ps ? '2000-01-03' : weekStart(ps) <= weekStart(start) ? weekStart(start) : weekStart(ps);
+  const version: ProgramVersion = { id: `pv-${ctx.newId()}`, name: latest.name, version: latest.version + 1, createdAt: ctx.now, effectiveFrom, days: structuredClone(BAND_DAYS),
+    changeNote: '새 루틴: Top 3회(스모 2회) + 백오프, 체감 4단계 진행, 단일 목표 RPE, 올드스쿨 보조, Myo-reps' };
+  const exStates = BAND_RESET.map((id) => db.exStates[id]).filter((x): x is ExerciseState => !!x && x.nextLoad != null).map((x) => ({ ...x, nextLoad: null, updatedAt: ctx.now }));
+  // 팔씨름 루틴의 앞으로 세션도 단일 목표 RPE로 다시 만들도록 손대지 않은 것만 지운다
+  const pbDel = dropUntouchedFuture(db, start).del!;
+  for (const w of Object.values(db.workouts)) {
+    if (!w.armRoutine || w.originalDate < start) continue;
+    const sets = Object.values(db.plannedSets).filter((x) => x.workoutId === w.id);
+    const untouched = sets.every((x) => x.status === 'planned' && x.plannedDate === x.originalDate) && !Object.values(db.performed).some((p) => !p.deleted && p.instanceId?.startsWith(`${w.id}:`));
+    if (!untouched) continue;
+    pbDel.workouts!.push(w.id); pbDel.plannedSets!.push(...sets.map((x) => x.id));
+    pbDel.instances!.push(...Object.values(db.instances).filter((i) => i.workoutId === w.id).map((i) => i.id));
+  }
+  return {
+    put: { versions: [version], ...(exercises.length ? { exercises } : {}), ...(exStates.length ? { exStates } : {}) },
+    del: pbDel,
+    settings: marker,
+  };
 };
