@@ -173,7 +173,7 @@ export const AnalysisScreen = () => {
   );
 };
 
-const LIFT_KO: Record<string, string> = { comp_squat: 'Squat', comp_bench: 'Bench', conv_dl: 'Conventional' };
+const LIFT_KO: Record<string, string> = { comp_squat: 'Squat', comp_bench: 'Bench', conv_dl: 'Conventional', comp_sumo: 'Sumo' };
 const LEVEL_KO: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', unknown: 'Unknown' };
 const n2 = (v: number | null) => (v === null ? '—' : (Math.round(v * 100) / 100).toString());
 const pctTxt = (v: number | null, n: number) => (v === null ? '—' : `${Math.round(v * 100)}% (${n})`);

@@ -8,7 +8,7 @@ import { backoffSessions, bpSettings, BoSession, driftStreak } from './backoffPo
 import { coefficientEvaluation } from './learning';
 import { stepOf } from './recommend';
 
-export const BACKOFF_LIFTS = ['comp_squat', 'comp_bench', 'conv_dl'] as const;
+export const BACKOFF_LIFTS = ['comp_squat', 'comp_bench', 'conv_dl', 'comp_sumo'] as const;
 
 interface StoredComparison { predA?: number | null; predB?: number | null; recA?: number; recB?: number | null }
 

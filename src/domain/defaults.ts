@@ -13,6 +13,8 @@ const C = { loadUnit: 'machine' as const, equipment: 'cable' as const };
 const DB_ = { loadUnit: 'per_hand' as const, equipment: 'dumbbell' as const };
 const mus = (primaryMuscles: string[], secondaryMuscles: string[] = []) => ({ primaryMuscles, secondaryMuscles });
 
+/** 스모 락아웃 전환 구간: 바가 느려지는 지점에 맞춰 운동 설정에서 조정 */
+export const PAUSED_SUMO_DEFAULT_PAUSE = { position: '무릎 바로 위(무릎뼈 위 2~3cm). 바가 느려지는 지점으로 조정', seconds: 2 };
 export const PAUSED_CONV_DEFAULT_PAUSE = { position: '바닥에서 바가 떨어진 직후 약 2cm 이상 올라온 위치', seconds: 1 };
 
 /** 고정 운동(V1.9 핵심 처방) + 슬롯에서 고를 수 있는 근비대 운동 라이브러리 */
@@ -21,6 +23,8 @@ export const DEFAULT_EXERCISES: Exercise[] = [
   ex('comp_squat', 'Comp Low-bar Squat', 'comp', 'squat', 2.5, { ...BB, fixed: true, category: 'legs', movement: 'squat' }),
   ex('comp_bench', 'Comp Paused Bench', 'comp', 'bench', 1.25, { ...BB, fixed: true, category: 'chest', movement: 'bench_press' }),
   ex('conv_dl', 'Comp Conventional Deadlift', 'comp', 'hinge', 2.5, { ...BB, fixed: true, category: 'legs', movement: 'deadlift' }),
+  ex('paused_sumo', 'Paused Sumo Deadlift', 'variation', 'hinge', 2.5, { ...BB, category: 'legs', movement: 'deadlift', pause: PAUSED_SUMO_DEFAULT_PAUSE, repRange: [3, 3], ...mus(['glutes', 'erectors'], ['hams', 'adductors', 'upper_back']) }),
+  ex('hip_thrust', 'Barbell Hip Thrust', 'accessory', 'glutes', 2.5, { ...BB, category: 'legs', slotIds: ['hip_extension'], ...mus(['glutes'], ['hams']) }),
   ex('paused_conv', 'Paused Conventional Deadlift', 'variation', 'hinge', 2.5, { ...BB, fixed: true, category: 'legs', movement: 'deadlift', pause: PAUSED_CONV_DEFAULT_PAUSE, repRange: [3, 5] }),
   ex('sng_bench', 'Stop-and-go Bench', 'variation', 'bench', 1.25, { ...BB, fixed: true, category: 'chest', movement: 'bench_press', variationOf: { compExerciseId: 'comp_bench', kBase: 1 } }),
   ex('highbar_squat', 'High-bar Squat', 'variation', 'squat', 2.5, { ...BB, fixed: true, category: 'legs', movement: 'squat', variationOf: { compExerciseId: 'comp_squat', kBase: 0.925 } }),
@@ -242,15 +246,15 @@ export const DEFAULT_SETTINGS: Settings = {
 export const DEFAULT_BACKOFF_POLICY: BackoffPolicySettings = {
   enabled: true,
   targetRpe: 6.25,
-  ratioCap: { comp_squat: 0.95, comp_bench: 0.95, conv_dl: 0.93 },
-  joeyRatio: { comp_squat: 0.92, comp_bench: 0.9, conv_dl: null },
+  ratioCap: { comp_squat: 0.95, comp_bench: 0.95, conv_dl: 0.93, comp_sumo: 0.93 },
+  joeyRatio: { comp_squat: 0.92, comp_bench: 0.9, conv_dl: null, comp_sumo: null },
   fatigue: { lastRpeMax: 8, driftWarn: 2, streak: 2 },
 };
-export const BACKOFF_CAP_RANGE: Record<string, [number, number]> = { comp_squat: [0.92, 0.95], comp_bench: [0.92, 0.95], conv_dl: [0.9, 0.93] };
+export const BACKOFF_CAP_RANGE: Record<string, [number, number]> = { comp_squat: [0.92, 0.95], comp_bench: [0.92, 0.95], conv_dl: [0.9, 0.93], comp_sumo: [0.9, 0.93] };
 /** 두 번째 이후 Backoff 표시 범위(자연스러운 상승 허용, 마지막 권장 상단). 상한은 처방의 rpeCap(8) */
-export const BACKOFF_LATER_RANGE: Record<string, [number, number]> = { comp_squat: [6.5, 8], comp_bench: [6.5, 8], conv_dl: [6.5, 7.5] };
+export const BACKOFF_LATER_RANGE: Record<string, [number, number]> = { comp_squat: [6.5, 8], comp_bench: [6.5, 8], conv_dl: [6.5, 7.5], comp_sumo: [6.5, 7.5] };
 /** 마지막 Backoff 권장 범위(표시용) */
-export const BACKOFF_LAST_GUIDE: Record<string, string> = { comp_squat: '@7~8', comp_bench: '@7~8', conv_dl: '가급적 @7~7.5' };
+export const BACKOFF_LAST_GUIDE: Record<string, string> = { comp_squat: '@7~8', comp_bench: '@7~8', conv_dl: '가급적 @7~7.5', comp_sumo: '가급적 @7~7.5' };
 /** 화면에 보이는 첫 Backoff 목표 범위 */
 export const BACKOFF_TARGET_RANGE: [number, number] = [6, 6.5];
 

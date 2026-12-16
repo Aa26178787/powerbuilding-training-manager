@@ -62,14 +62,19 @@ const prescriptionText = (g: DayGroupView): string => {
     const inten = a.rpeRange ? `@${a.rpeRange[0]}~${a.rpeRange[1]}` : a.rpe !== null ? `@${a.rpe}` : a.percent1rm !== null ? `${a.percent1rm}%` : 'RPE 원본 누락';
     return `${vol} ${inten}`;
   }
-  return g.instance.groups.map((x) => {
+  // 세트 수는 처방 원본이 아니라 그날 실제로 남은 세트(합치기·일정 변경으로 줄거나 늘 수 있음)로 센다
+  const sameType = (t: string) => g.instance.groups.filter((x) => x.type === t).length;
+  return g.instance.groups.flatMap((x) => {
+    const live = g.sets.filter((s) => s.type === x.type).length;
+    const count = g.sets.length && sameType(x.type) === 1 ? live : x.count;
+    if (count === 0) return [];
     const reps = x.reps ? `${x.reps}` : `${x.repMin}~${x.repMax}`;
     // Backoff 정책이 적용되면 세트에 실린 목표(@6~6.5)를 보여 준다
     const ps = x.type === 'backoff' ? g.sets.find((s) => s.type === 'backoff') : undefined;
     const y = ps && ps.targetRpe !== undefined && ps.targetRpeMax !== undefined ? { ...x, targetRpeMin: ps.targetRpe, targetRpeMax: ps.targetRpeMax } : x;
     const rpe = y.targetRpeMin !== undefined && y.targetRpeMin !== y.targetRpeMax ? `@${y.targetRpeMin}~${y.targetRpeMax}` : y.targetRpe !== undefined ? `@${y.targetRpe}` : '';
     const name = x.type === 'top' ? 'Top ' : x.type === 'backoff' ? 'Backoff ' : '';
-    return `${name}${x.count}×${reps} ${rpe}`.trim();
+    return [`${name}${count}×${reps} ${rpe}`.trim()];
   }).join(' + ');
 };
 

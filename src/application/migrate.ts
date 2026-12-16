@@ -333,3 +333,46 @@ export const applyPullupSplit = (db: Db, ctx: Ctx): Patch => {
     settings: { migrations: [...(db.settings.migrations ?? []), MIGRATION_PULLUP_SPLIT] },
   };
 };
+
+// ───────── 데드리프트 메인을 스모로(사용자 결정, 2026-12-16) ─────────
+export const MIGRATION_SUMO_MAIN = 'sumo-main-v1';
+/** 금요일 Paused Sumo: 무릎 바로 위 2초 정지, 3×3 @7~7.5 상한 8, 선형 증량(장골근 부담 때문에 3회 고정) */
+export const PAUSED_SUMO_ITEM: PrescriptionTemplate = {
+  id: 'fri_psumo', exerciseId: 'paused_sumo', model: 'straight_linear', required: true,
+  note: '바닥에서 출발해 무릎 바로 위에서 2초 정지 후 끝까지. 정지하는 동안 가슴을 들고 흉추를 편 채 버팁니다. 발끝은 시합보다 더 벌리지 않습니다',
+  groups: [{ type: 'straight', count: 3, reps: 3, targetRpe: 7, targetRpeMin: 7, targetRpeMax: 7.5, rpeCap: 8 }],
+};
+/** 금요일 Hip Thrust: 2×6~8 @7~8(둔근으로 마무리하는 락아웃), Double Progression */
+export const HIP_THRUST_ITEM: PrescriptionTemplate = {
+  id: 'fri_hipthrust', exerciseId: 'hip_thrust', slotId: 'hip_extension', model: 'double_progression', required: false, dpCriterion: 'all_sets',
+  groups: [{ type: 'volume', count: 2, repMin: 6, repMax: 8, targetRpe: 7.5, targetRpeMin: 7, targetRpeMax: 8, rpeCap: 8 }],
+};
+
+/**
+ * 화 Comp Conventional(Top+Backoff) → Comp Sumo(Top 4회 + Backoff 같은 세트 수 × 3회: 넓은 스탠스 고반복이 장골근에 부담),
+ * 금 Paused Conventional → Paused Sumo(무릎 위 2초), 금 레그컬 → 힙 쓰러스트. 순수 함수
+ */
+export const transformDaysSumo = (days: ProgramDayTemplate[]): ProgramDayTemplate[] => days.map((d) => ({
+  ...d,
+  items: d.items.map((it): PrescriptionTemplate => {
+    if (it.exerciseId === 'conv_dl' && it.model === 'top_backoff') {
+      return { ...structuredClone(it), id: 'tue_sumo', exerciseId: 'comp_sumo', groups: it.groups.map((g) => (g.type === 'backoff' ? { ...g, reps: 3 } : { ...g })) };
+    }
+    if (it.exerciseId === 'paused_conv') return structuredClone(PAUSED_SUMO_ITEM);
+    if (d.weekday === 5 && (it.slotId === 'knee_flexion' || it.exerciseId === 'leg_curl' || it.exerciseId === 'lying_leg_curl')) return structuredClone(HIP_THRUST_ITEM);
+    return it;
+  }),
+}));
+
+export const applySumoMain = (db: Db, ctx: Ctx): Patch => {
+  const marker = { migrations: [...(db.settings.migrations ?? []), MIGRATION_SUMO_MAIN] };
+  const latest = Object.values(db.versions).sort((a, b) => b.version - a.version)[0];
+  const exercises = DEFAULT_EXERCISES.filter((e) => ['paused_sumo', 'hip_thrust'].includes(e.id) && !db.exercises[e.id]);
+  if (!latest || !latest.days.some((d) => d.items.some((x) => x.exerciseId === 'conv_dl' || x.exerciseId === 'paused_conv'))) {
+    return { ...(exercises.length ? { put: { exercises } } : {}), settings: marker };
+  }
+  const v = fromTodayVersion(db, ctx, transformDaysSumo(latest.days), '데드리프트 메인을 스모로: 화 Comp Sumo(Backoff 3회), 금 Paused Sumo 3×3(무릎 위 2초), 금 레그컬 → 힙 쓰러스트')!;
+  // 오래된 스모 진행값이 남아 있으면 지우고 새로 시작(최근 기록으로 다시 계산)
+  const exStates = ['comp_sumo'].map((id) => db.exStates[id]).filter((s): s is ExerciseState => !!s && s.nextLoad != null).map((s) => ({ ...s, nextLoad: null, updatedAt: ctx.now }));
+  return { put: { versions: v.put!.versions, ...(exercises.length ? { exercises } : {}), ...(exStates.length ? { exStates } : {}) }, del: v.del, settings: marker };
+};

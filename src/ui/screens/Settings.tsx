@@ -18,7 +18,7 @@ import { Minus, Plus, X } from 'lucide-react';
 import { Badge, Btn, Chip, fmtW, PLATE_COLOR, plateKey, Row, SectionTitle, U } from '../components';
 import { DEFAULT_BAR_LB, DEFAULT_PLATES_LB, lbStepFor, parseWeight, weightInput } from '../../domain/units';
 
-export const SEED_EXERCISES = ['comp_squat', 'comp_bench', 'conv_dl', 'ohp', 'dips_strength', 'pullup_strength'];
+export const SEED_EXERCISES = ['comp_squat', 'comp_bench', 'comp_sumo', 'conv_dl', 'ohp', 'dips_strength', 'pullup_strength'];
 
 export const SeedEditor = ({ db, exerciseId, compact }: { db: Db; exerciseId: string; compact?: boolean }) => {
   const ex = db.exercises[exerciseId];
@@ -350,7 +350,7 @@ export const SettingsScreen = () => {
   );
 };
 
-const LIFT_NAME: Record<string, string> = { comp_squat: 'Squat', comp_bench: 'Bench', conv_dl: 'Conventional' };
+const LIFT_NAME: Record<string, string> = { comp_squat: 'Squat', comp_bench: 'Bench', conv_dl: 'Conventional', comp_sumo: 'Sumo' };
 const capOptions = (id: string) => { const [lo, hi] = BACKOFF_CAP_RANGE[id]; const out: number[] = []; for (let v = Math.round(lo * 100); v <= Math.round(hi * 100); v += 1) out.push(v / 100); return out; };
 const LEVELS: [ToleranceLevel, string][] = [['unknown', 'Unknown'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 

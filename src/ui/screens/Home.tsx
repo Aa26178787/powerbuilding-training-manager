@@ -50,7 +50,10 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
 
   const meet = db.settings.meetDate === undefined ? '2026-11-29' : db.settings.meetDate;
   const dday = meet && meet >= today ? Math.round((new Date(`${meet}T00:00:00Z`).getTime() - new Date(`${today}T00:00:00Z`).getTime()) / 86400000) : null;
-  const lifts = [['스쿼트', 'comp_squat'], ['벤치', 'comp_bench'], ['데드', 'conv_dl']].map(([ko, id]) => ({ ko, v: latestE1rm(db, id), u: unitOfEx(db.exercises[id], db.settings) }));
+  // 데드는 현재 프로그램의 메인(스모·컨벤셔널)을 보여 준다
+  const latestDays = Object.values(db.versions).sort((a, b) => b.version - a.version)[0]?.days ?? [];
+  const dlMain = latestDays.some((d) => d.items.some((x) => x.exerciseId === 'comp_sumo')) ? 'comp_sumo' : 'conv_dl';
+  const lifts = [['스쿼트', 'comp_squat'], ['벤치', 'comp_bench'], ['데드', dlMain]].map(([ko, id]) => ({ ko, v: latestE1rm(db, id), u: unitOfEx(db.exercises[id], db.settings) }));
   const pbToday = todayGroups.filter((g) => g.instance.track === 'pb');
   const armToday = todayGroups.filter((g) => g.instance.track === 'arm');
   // 이번 주 하루별 세트(현재 계획 기준): 완료, 남음, 지난 계획 미확정
