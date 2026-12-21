@@ -8,6 +8,8 @@ import { DEFAULT_EXERCISES, defaultProgramVersion, emptyDb, exerciseDefaultsPatc
 import { applyPatch, Ctx, mergePatches, UseCaseError } from '../application/ctx';
 import { ensureWeeks } from '../application/plan';
 import { applyArmRoutine, ensureArmRoutine } from '../application/armRoutine';
+import { applyFunRoutine } from '../application/fun';
+import { MIGRATION_FUN } from '../domain/fun';
 import { MIGRATION_ARM_ROUTINE } from '../domain/armRoutine';
 import { migrateFormula } from '../application/learning';
 import { commitPatch, ConflictError, loadAll, openStore, replaceAll } from '../repositories/idb';
@@ -103,6 +105,8 @@ export const initApp = async () => {
     if (!db.settings.migrations?.includes(MIGRATION_BAND)) { const p = applyBandProgram(db, makeCtx()); await commitPatch(idb, p); db = applyPatch(db, p); }
     // 새 팔씨름 루틴(사용자 결정, 2026-12-14부터 ARM SYSTEM 대체). 한 번만
     if (!db.settings.migrations?.includes(MIGRATION_ARM_ROUTINE)) { const p = applyArmRoutine(db, makeCtx()); await commitPatch(idb, p); db = applyPatch(db, p); }
+    // 순서제 루틴(A→B→C)
+    if (!db.settings.migrations?.includes(MIGRATION_FUN)) { const p = applyFunRoutine(db, makeCtx()); await commitPatch(idb, p); db = applyPatch(db, p); }
     // 표시 이름 정리(Competition → Comp). 사용자가 바꾼 이름은 그대로
     const names = migrateNames(db);
     if (names) { await commitPatch(idb, names); db = applyPatch(db, names); }

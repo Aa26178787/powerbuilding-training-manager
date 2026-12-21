@@ -144,6 +144,8 @@ export interface Workout {
   arm?: { block: string; week: number; day: number; dayIndex: number };
   /** 새 팔씨름 루틴 세션: 3주 파동 주차와 몇 번째 파동인지 */
   armRoutine?: { wave: 1 | 2 | 3; cycle: number };
+  /** 순서제 세션(A 스쿼트 · B 벤치 · C 스모)과 그날 컨디션 */
+  fun?: { kind: 'A' | 'B' | 'C'; cond: 'good' | 'norm' | 'tired' | 'test' };
   closedAs: WorkoutClose | null;
   closedAt?: ISODateTime;
   rev: number;
@@ -191,6 +193,8 @@ export interface PrescriptionInstance {
   practice?: boolean;
   scheme?: 'band';
   myo?: boolean;
+  /** 순서제 세션 항목: main=시합 동작(싱글+백오프), slot=메뉴 칸 */
+  fun?: { kind: 'A' | 'B' | 'C'; role: 'main' | 'menu'; slot?: string };
   /** 다른 부위·패턴 슬롯으로 바꾼 경우 원래 프로그램 슬롯 */
   fromSlotId?: string;
   /** 이 세션에서 이 운동을 어떻게 했는지 사용자 메모 */
@@ -523,6 +527,8 @@ export interface Settings {
   armCursor: number;
   /** 체감 4단계 새 루틴 시작일(정기 디로드 계산 기준) */
   bandStart?: ISODate;
+  /** 순서제 루틴: 시작일부터 요일 없이 A→B→C 순서로 돈다. 주간 챌린지 기록과 테스트 싱글을 쓴 주 */
+  fun?: { start: ISODate; active: boolean; version: string; testWeeks?: ISODate[]; challenges?: Record<string, { id: string; result?: number; at?: ISODateTime }> };
   /** 새 팔씨름 루틴(ARM SYSTEM 대체): 시작일부터 월~금 자동 생성 */
   armRoutine?: { start: ISODate; active: boolean; version: string };
   lastBackupAt: ISODateTime | null;

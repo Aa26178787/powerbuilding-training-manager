@@ -37,10 +37,12 @@ export const prescriptionText = (item: ArmRoutineItem, wave: 1 | 2 | 3): string 
   return `${item.sets}×${reps} @${WAVE_RPE[wave - 1]} (추정 1RM의 약 ${pct}%, 파동 ${WAVE_LABEL[wave - 1]})`;
 };
 
-const buildRoutineDay = (db: Db, date: ISODate, weekday: number) => {
-  const items = ARM_ROUTINE_ITEMS.filter((i) => i.weekday === weekday);
+const buildRoutineDay = (db: Db, date: ISODate, weekday: number) => buildArmItems(db, date, ARM_ROUTINE_ITEMS.filter((i) => i.weekday === weekday));
+
+/** 항목 목록(요일 고정 루틴 또는 순서제 메뉴 선택)으로 그날 팔씨름 세션을 만든다 */
+export const buildArmItems = (db: Db, date: ISODate, items: ArmRoutineItem[], menu = false, wid: string = routineWorkoutId(date)) => {
   const { wave, cycle } = waveOf(db.settings.armRoutine!.start, date);
-  const workout: Workout = { id: routineWorkoutId(date), track: 'arm', label: `팔씨름 · ${cycle}번째 파동 ${wave}주`, originalDate: date, armRoutine: { wave, cycle }, closedAs: null, rev: 1 };
+  const workout: Workout = { id: wid, track: 'arm', label: menu ? `팔씨름 메뉴 · 파동 ${wave}주` : `팔씨름 · ${cycle}번째 파동 ${wave}주`, originalDate: date, armRoutine: { wave, cycle }, closedAs: null, rev: 1 };
   const instances: PrescriptionInstance[] = [];
   const sets: PlannedSet[] = [];
   items.forEach((item, idx) => {
@@ -74,6 +76,8 @@ export const ensureArmRoutine = (db: Db, weekStarts: ISODate[]): Patch => {
     for (let wd = 1; wd <= 5; wd += 1) {
       const date = addDays(ws, wd - 1);
       if (date < r.start || (db.settings.programStart && date < db.settings.programStart) || db.workouts[routineWorkoutId(date)]) continue;
+      // 순서제 루틴이 켜진 뒤에는 세션을 시작할 때 팔씨름 메뉴로 만든다(요일 고정 생성 없음)
+      if (db.settings.fun?.active && date >= db.settings.fun.start) continue;
       const b = buildRoutineDay(db, date, wd);
       out.workouts.push(b.workout); out.instances.push(...b.instances); out.plannedSets.push(...b.sets);
     }
@@ -83,7 +87,7 @@ export const ensureArmRoutine = (db: Db, weekStarts: ISODate[]): Patch => {
   return { put: { ...out, ...(exercises.length ? { exercises } : {}) } };
 };
 
-const untouched = (db: Db, workoutId: string) => {
+export const untouched = (db: Db, workoutId: string) => {
   const sets = Object.values(db.plannedSets).filter((s) => s.workoutId === workoutId);
   const ok = sets.every((s) => s.status === 'planned' && s.plannedDate === s.originalDate && s.inOriginalPlan)
     && !Object.values(db.performed).some((p) => !p.deleted && p.instanceId?.startsWith(`${workoutId}:`))

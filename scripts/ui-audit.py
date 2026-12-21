@@ -72,14 +72,13 @@ with sync_playwright() as p:
     pg.tap('nav >> text=오늘'); pg.wait_for_timeout(300); arm_btn = pg.locator('button:text-matches("^ARM .+")')
     if arm_btn.count(): arm_btn.first.tap()
     pg.evaluate('scrollTo(0,0)'); check('day')
-    sec = pg.locator('section[aria-label]').first  # 요일과 무관하게 오늘 첫 운동
-    sec.locator('input[aria-label$=" 중량"]').first.fill('100'); sec.locator('button[role=radio]:text-is("8")').first.tap(); pg.locator('.action-pos button').tap(); pg.wait_for_timeout(500); check('day-rest')
-    try:
-        pg.wait_for_timeout(600); pg.locator('section[aria-label]').first.locator('button[aria-label$="메뉴"]').click(timeout=5000); check('menu')
-        pg.mouse.click(195, 30); pg.wait_for_timeout(400)
-    except Exception as e:
-        errs.append('menu step: ' + str(e)[:80])
-    pg.locator('button[aria-label="다음 날"]').tap(); check('restday')
+    # 순서제 루틴: 시작 카드 -> 시작 시트 -> 세션 화면
+    pg.locator('button:text-is("세션 시작")').first.tap(); pg.wait_for_timeout(500); check('fun-start')
+    pg.locator('button:has-text("싱글 @")').last.tap(); pg.wait_for_timeout(700); pg.evaluate('scrollTo(0,0)'); check('fun-day')
+    sec = pg.locator('section[aria-label]').first
+    sec.locator('input[aria-label$=" 중량"]').first.fill('100'); sec.locator('button[role=radio]').first.tap(); pg.locator('.action-pos button').tap(); pg.wait_for_timeout(500); check('day-rest')
+    pg.tap('nav >> text=홈'); pg.locator('text=기록판').first.tap(); check('fun-board'); pg.mouse.click(195, 30); pg.wait_for_timeout(400)
+    pg.tap('nav >> text=오늘'); pg.wait_for_timeout(300); pg.locator('button[aria-label="다음 날"]').tap(); check('restday')
     for name, key in [('캘린더', 'calendar'), ('ARM', 'arm')]:
         pg.tap(f'nav >> text={name}'); check(key)
     for label, key in [('프로그램', 'program'), ('운동 라이브러리', 'library'), ('운동 기록', 'history'), ('분석', 'analysis'), ('모델 실험실', 'lab'), ('설정', 'settings')]:

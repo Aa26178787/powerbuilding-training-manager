@@ -1,6 +1,7 @@
 // 세션·세트 기록 유스케이스. 실제 수행 기록은 원본 그대로 보존하고 수정·삭제는 이력을 남긴다.
 import type { AuditEvent, SetQuality, Db, ExerciseState, FirstSessionSummary, ProgressionDecisionFastTrack, ISODate, IssueFlag, Patch, PerformedSet, PerformedType, PlannedSet, Recommendation, Session, Side, WorkoutClose } from '../domain/types';
 import { bandNextTop, bandSteps } from '../engine/band';
+import { funNextBase } from '../engine/fun';
 import { decideProgression, PROGRESSION_VERSION } from '../engine/progression';
 import { fastTrackLoad, INITIAL_LOAD_VERSION } from '../engine/initialLoad';
 import { Ctx, applyPatch, fail, mergePatches } from './ctx';
@@ -266,6 +267,17 @@ export const evaluateProgression = (db: Db, instanceId: string, ctx: Ctx): Patch
     const spec = inst.groups.find((x) => x.type === 'top');
     if (!top || top.weight === null || top.reps === undefined || top.rpe === undefined) return {};
     const { big, small } = bandSteps(ex.pattern);
+    // 순서제 메인 싱글: @8 환산 기준 중량으로 진행(컨디션이 달라도 같은 기준에서 비교)
+    if (inst.fun?.role === 'main') {
+      const fb = funNextBase({ weight: top.weight, reps: top.reps, rpe: top.rpe, prevBase: prev?.nextLoad ?? null, step: stepOf(db, ex), big });
+      const learnedF = learnFromInstance(db, instanceId, ctx);
+      const stF: ExerciseState = {
+        ...prev, exerciseId: ex.id, k: learnedF.k ?? prev?.k ?? 1, nextLoad: fb.nextBase, failStreak: fb.action === 'hold_or_reduce' ? baseStreak + 1 : 0,
+        lastDecision: { action: fb.action, nextLoad: fb.nextBase, failStreak: fb.action === 'hold_or_reduce' ? baseStreak + 1 : 0, reason: fb.reason, decidedAt: ctx.now, instanceId, prevFailStreak: baseStreak },
+        updatedAt: ctx.now,
+      };
+      return mergePatches(learnedF.patch, { put: { exStates: [stF] } });
+    }
     const b = bandNextTop({ weight: top.weight, reps: top.reps, targetReps: spec?.reps ?? top.reps, rpe: top.rpe, big, small, step: stepOf(db, ex),
       bodyweight: ex.loadMode === 'bodyweight_plus' ? (top.bodyweight ?? db.settings.bodyweight ?? undefined) : undefined });
     const learnedB = learnFromInstance(db, instanceId, ctx);

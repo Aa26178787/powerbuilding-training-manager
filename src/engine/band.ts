@@ -68,7 +68,8 @@ export const bandNextBackoff = (i: BandNextSetInput): BandNextSetResult => {
   if (hard >= 2 && i.remaining > 0) return { load: i.load, action: 'keep', offerStop: true, reason: `힘듦 이상이 ${hard}번 나왔습니다. 남은 ${i.remaining}세트는 끝내세요` };
   if (last !== undefined && last >= 9) {
     const load = Math.max(0, roundLoad(i.load * 0.95, i.step, 'floor'));
-    return { load, action: 'decrease', offerStop: false, reason: `직전 세트가 한계였습니다. 5% 낮춰 ${load}kg` };
+    const stop = last >= 9.5 && i.remaining > 0;
+    return { load, action: 'decrease', offerStop: stop, reason: stop ? `직전 세트가 한계(@${last})였습니다. 남은 ${i.remaining}세트는 끝내도 됩니다. 이어서 하면 5% 낮춰 ${load}kg` : `직전 세트가 한계였습니다. 5% 낮춰 ${load}kg` };
   }
   return { load: i.load, action: 'keep', offerStop: false, reason: last !== undefined && last >= 8.5 ? '직전 세트가 힘듦이었습니다. 같은 중량으로 한 번 더, 또 힘듦이면 끝냅니다' : '같은 중량으로 계속' };
 };

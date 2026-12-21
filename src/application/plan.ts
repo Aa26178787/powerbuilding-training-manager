@@ -92,7 +92,7 @@ export const ensureWeeks = (db: Db, weekStarts: ISODate[]): Patch => {
 export const dropUntouchedFuture = (db: Db, fromWeek: ISODate): Patch => {
   const del = { workouts: [] as string[], instances: [] as string[], plannedSets: [] as string[] };
   for (const w of Object.values(db.workouts)) {
-    if (w.track !== 'pb' || w.originalDate < fromWeek || w.closedAs) continue;
+    if (w.track !== 'pb' || w.fun || w.originalDate < fromWeek || w.closedAs) continue;
     const sets = Object.values(db.plannedSets).filter((s) => s.workoutId === w.id);
     // 메모를 남긴 세션도 사용자가 손댄 것으로 본다(프로그램 변경으로 지워지지 않게)
     const untouched = sets.every((s) => s.status === 'planned' && s.plannedDate === s.originalDate && s.inOriginalPlan)

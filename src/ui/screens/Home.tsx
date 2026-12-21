@@ -14,6 +14,9 @@ import { fatigueReport } from '../../application/analysis';
 import { ensureWeeksFor, todayStr, useApp } from '../store';
 import { Badge, Btn, Chip, cx, fmtKg, Reveal, Sheet } from '../components';
 import { latestE1rm } from '../../application/recommend';
+import { funActive, nextFunKind } from '../../application/fun';
+import { funKindLabel } from '../../domain/fun';
+import { FunBoard, MissionList } from '../FunBoard';
 
 export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }) => {
   const { db } = useApp();
@@ -22,6 +25,7 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
   const [help, setHelp] = useState(false);
   const [anchor, setAnchor] = useState<ISODate>(today);
   const [drill, setDrill] = useState(false);
+  const [board, setBoard] = useState(false);
   const period = mode === 'week' ? { start: weekStart(anchor), end: addDays(weekStart(anchor), 6) } : { start: monthStart(anchor), end: monthEnd(anchor) };
   useEffect(() => { ensureWeeksFor(datesBetween(period.start, period.end).filter((_, i) => i % 7 === 0).concat(period.end)); }, [period.start, period.end, db?.settings.programStart]);
   if (!db) return null;
@@ -108,10 +112,16 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
             })}
             {(pbToday.length > 4 || armToday.length > 0) && <li className="text-dust">{pbToday.length > 4 ? `그 외 ${pbToday.length - 4}종목` : ''}{pbToday.length > 4 && armToday.length ? ', ' : ''}{armToday.length ? `ARM ${armToday[0].workout.label.replace('ARM · ', '')}` : ''}</li>}
           </ul>
-        ) : !notStarted && <p className="mt-2 text-[13px] text-dust">오늘은 계획된 운동이 없습니다.</p>}
+        ) : !notStarted && (funActive(db, today) ? <p className="mt-2 text-[13px] text-dust">다음 세션은 {funKindLabel(nextFunKind(db))}입니다. 컨디션을 고르고 메뉴를 정해 시작하세요.</p> : <p className="mt-2 text-[13px] text-dust">오늘은 계획된 운동이 없습니다.</p>)}
         <button type="button" className="press mt-3 flex h-14 w-full items-center justify-center rounded-[14px] bg-chalk text-[16px] font-bold text-iron" onClick={() => go('day', session ? session.date : today)}>
-          {session ? '이어서 기록' : todayGroups.length ? '세션 시작' : '오늘 화면 열기'}
+          {session ? '이어서 기록' : todayGroups.length || funActive(db, today) ? '세션 시작' : '오늘 화면 열기'}
         </button>
+        {funActive(db, today) && (
+          <div className="mt-4">
+            <div className="mb-2 flex items-baseline justify-between"><span className="text-[13px] font-bold">이번 주 미션</span><Chip onClick={() => setBoard(true)}>기록판</Chip></div>
+            <MissionList db={db} today={today} />
+          </div>
+        )}
       </section>
 
       <section aria-label="기간 달성률" className="border-b border-rail py-4">
@@ -203,7 +213,7 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
       {hasRecords && (backupAge === null || backupAge >= db.settings.backupReminderDays) && (
         <section aria-label="백업 알림" className="flex items-center gap-3 py-3.5">
           <p className="min-w-0 flex-1 text-[13px] leading-[1.5] text-dust">{backupAge === null ? '아직 백업한 적이 없습니다.' : <>백업한 지 <span className="num-d text-[15px] text-chalk">{backupAge}</span>일 지났습니다.</>} 기록은 이 기기에만 있습니다.</p>
-          <button type="button" className="press h-10 shrink-0 rounded-[10px] border border-rail px-3.5 text-[13px] font-semibold" onClick={() => go('settings')}>백업</button>
+          <button type="button" className="press h-11 shrink-0 rounded-[10px] border border-rail px-3.5 text-[13px] font-semibold" onClick={() => go('settings')}>백업</button>
         </section>
       )}
 
@@ -220,6 +230,7 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
           </ul>
         </Sheet>
       )}
+      {board && <FunBoard db={db} today={today} onClose={() => setBoard(false)} />}
     </div>
   );
 };

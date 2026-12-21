@@ -6,6 +6,7 @@ import type { Db, Exercise, ISODate, PerformedSet, PlannedSet } from '../domain/
 import { recommendBackoff } from '../engine/backoff';
 import { evaluateBackoffFatigue, recommendNextBackoffSet, recommendPolicyBackoff, PolicyBackoff } from '../engine/backoffPolicy';
 import { bandBackoff, bandNextBackoff, BAND_VERSION, FEEL_KO } from '../engine/band';
+import { funTopLoad } from '../engine/fun';
 import { driftHistory, MERGE_SECOND_FIRST_LIMIT, mergedSecondComp, policyFor, withPolicyTarget } from './backoffPolicy';
 import { effortModeOf, isQualityMode } from '../domain/effort';
 import { BACKOFF_LAST_GUIDE } from '../domain/defaults';
@@ -174,6 +175,12 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
       return { load: st.nextLoad, kind: 'progression', method: 'progression', confidence: 'record', choice: { increase: st.nextLoad, hold: ov.holdLoad, reasons: ov.reasons },
         message: `Top은 성공했지만 Backoff 과부하가 ${ov.streak}회 연속입니다(${ov.reasons.join(', ')}). 증량 ${st.nextLoad}kg과 유지 ${ov.holdLoad}kg 중 고르세요` };
     }
+    // 순서제 메인 싱글: 기준 중량(@8 싱글)을 그날 컨디션의 목표 RPE로 환산
+    if (inst.fun?.role === 'main' && st?.nextLoad != null) {
+      const tr = set.targetRpe ?? 8;
+      const load = funTopLoad(st.nextLoad, tr, stepOf(db, ex), bw ?? 0);
+      return { load, kind: 'progression', method: 'progression', confidence: 'record', message: tr === 8 ? `기준 싱글 ${st.nextLoad}kg(@8)` : `기준 싱글 ${st.nextLoad}kg(@8)을 오늘 목표 @${tr}로 환산해 ${load}kg` };
+    }
     if (st?.nextLoad != null) return { load: st.nextLoad, kind: 'progression', method: 'progression', confidence: 'record', fastTrack: !!st.lastDecision?.fastTrack?.applied, ...(st.lastDecision?.fastTrack?.applied ? { round: { raw: st.lastDecision.fastTrack.raw, mode: st.lastDecision.fastTrack.rounding as 'nearest', step: st.lastDecision.fastTrack.step } } : {}), message: st.lastDecision?.reason ?? '지난 세션 기준 추천' };
     return ownStart(db, ex, startReps, startRpe, bw, 'top') ?? calibrate(startReps, startRpe, ex);
   }
@@ -198,8 +205,9 @@ const suggestBase = (db: Db, set: PlannedSet, sessionDate: ISODate): Suggestion 
       const total = Object.values(db.plannedSets).filter((s) => s.instanceId === inst.id && s.type === 'backoff' && s.status !== 'removed' && s.status !== 'excused').length;
       if (!lastBo || lastBo.weight === null) {
         const b = bandBackoff({ topWeight: top.weight, topReps: top.reps, topRpe: top.rpe, reps: targetReps, targetRpe, step, bodyweight: bwArg });
+        const light = inst.fun?.role === 'main' && top.rpe <= 7.5 && (top.reps ?? 0) >= 1 && total <= 3 ? ' 싱글이 가벼웠으니 백오프를 1세트 더 해도 좋습니다.' : '';
         return { load: b.load, kind: 'backoff', round: { raw: b.raw, mode: 'floor', step }, basis: { targetReps, targetRpe, raw: b.raw },
-          message: `Top ${top.weight}kg×${top.reps} 체감 ${FEEL_KO[b.feel]} → Top의 ${Math.round(b.ratio * 1000) / 10}%로 ${targetReps}회 @${targetRpe}`, detail: { formulaVersion: BAND_VERSION, ...b } };
+          message: `Top ${top.weight}kg×${top.reps} 체감 ${FEEL_KO[b.feel]} → Top의 ${Math.round(b.ratio * 1000) / 10}%로 ${targetReps}회 @${targetRpe}.${light}`, detail: { formulaVersion: BAND_VERSION, ...b } };
       }
       const a = bandNextBackoff({ load: lastBo.weight, rpes: backoffs.map((p) => p.rpe).filter((x): x is number => x !== undefined), remaining, step });
       return { load: a.load, kind: 'next_set', message: a.reason, offerStop: a.offerStop, action: a.action, progress: { done: backoffs.length, total, predictedFinal: null, confidence: 'normal', warnings: [] }, detail: { formulaVersion: BAND_VERSION, ...a } };

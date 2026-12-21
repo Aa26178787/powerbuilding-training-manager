@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { m } from 'motion/react';
 import { Check, ChevronLeft, ChevronRight, Ellipsis, Flag, Minus, Play, Plus, SkipForward, Timer, Undo2, X } from 'lucide-react';
 import type { Db, Exercise, ISODate, IssueFlag, PerformedSet, PlannedSet, Side } from '../../domain/types';
-import { addDays, fmtDateKo, weekdayOf } from '../../engine/dates';
+import { addDays, fmtDateKo, weekdayOf, weekStart } from '../../engine/dates';
 import { plateBreakdown, roundingNote, ROUNDING_KO } from '../../engine/rounding';
 import { calibrateInitialLoad, CONFIDENCE_KO, LOAD_UNIT_KO, METHOD_KO } from '../../engine/initialLoad';
 import { dayView, DayGroupView } from '../../application/selectors';
@@ -22,9 +22,14 @@ import { armDayList, assignArmDay, fillArmMissing, videoCategoryFor } from '../.
 import { armRoutineAdvice, routineActiveOn } from '../../application/armRoutine';
 import { armRoutineItem, armRoutineRest } from '../../domain/armRoutine';
 import { MergeFlow } from '../MergeFlow';
+import { FunStart } from '../FunStart';
+import { FunBoard, MissionList } from '../FunBoard';
+import { cancelFunSession, changeFunCondition, funActive, funWorkoutOn } from '../../application/fun';
+import { prOfSet } from '../../application/funBoard';
+import { FUN_BACKOFF_CHOICES, FUN_COND, FUN_COND_ORDER, FunCond, funKindLabel } from '../../domain/fun';
 import { FEEL_HINT, FEEL_KO, FEEL_RPE, FEELS } from '../../engine/band';
 import { DeloadCard } from '../DeloadCard';
-import { ensureWeeksFor, haptic, run, toast, todayStr, useApp } from '../store';
+import { ensureWeeksFor, getDb, haptic, run, toast, todayStr, useApp } from '../store';
 import { Badge, Btn, Chip, cx, fmtKg, fmtW, incDisp, PLATE_COLOR, plateKey, Reveal, RpePicker, Sheet, Stepper, U } from '../components';
 import { DEFAULT_PLATES_LB, dispNum, localizeKg, parseWeight, unitOfEx, weightInput, type WeightUnit } from '../../domain/units';
 import { EFFORT_MODE_KO, effortModeOf, isQualityMode, QUALITY_KO, restGuide, restOf, showsQuality } from '../../domain/effort';
@@ -64,6 +69,11 @@ const prescriptionText = (g: DayGroupView): string => {
     const vol = first ? `${g.sets.length}×${first.seconds ? `${first.seconds}초` : first.reps}` : '세트·반복 원본 누락';
     const inten = a.rpeRange ? `@${a.rpeRange[0]}~${a.rpeRange[1]}` : a.rpe !== null ? `@${a.rpe}` : a.percent1rm !== null ? `${a.percent1rm}%` : 'RPE 원본 누락';
     return `${vol} ${inten}`;
+  }
+  if (g.instance.fun?.role === 'menu') {
+    const x = g.instance.groups[0];
+    const live = g.sets.length || x.count;
+    return `${live}×${x.reps ? x.reps : `${x.repMin}~${x.repMax}`}회`;
   }
   if (g.instance.myo) {
     const [act, mini] = g.instance.groups;
@@ -408,7 +418,7 @@ const SetStrip = ({ g, date, activeId, onEdit, labelOf, valueOf }: {
           ) : skipped ? (
             <button type="button" className="press flex h-6 items-center gap-1 text-[12px] text-dust" onClick={() => void run((d) => unskipSet(d, s.id))} aria-label={`${labelOf(s, i)} 건너뜀 되돌리기`}><Undo2 size={13} aria-hidden />{s.status === 'skipped_by_autoregulation' ? '조기 종료' : '건너뜀'}</button>
           ) : (
-            <div className="num-d truncate text-[16px] leading-6 text-knurl">×{targetReps(s)}{targetRpe(s) ? ` @${targetRpe(s)}` : ''}</div>
+            <div className="num-d truncate text-[16px] leading-6 text-knurl">×{targetReps(s)}{targetRpe(s) && g.instance.fun?.role !== 'menu' ? ` @${targetRpe(s)}` : ''}</div>
           )}
         </m.li>
       );
@@ -541,7 +551,8 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
     if (r.ok) {
       justDone.add(active.id);
       haptic();
-      toast('세트를 기록했습니다', 'info', { label: '실행 취소', run: () => { void run((d, ctx) => deletePerformedSet(d, r.result, ctx)); } });
+      const pr = prOfSet(getDb(), r.result);
+      toast(pr ? (pr.kind === 'single' ? `싱글 PR! ${fmtKg(pr.weight)}kg` : `랩 PR! ${fmtKg(pr.weight)}kg × ${pr.reps}회 (전 ${pr.prev}회)`) : '세트를 기록했습니다', 'info', { label: '실행 취소', run: () => { void run((d, ctx) => deletePerformedSet(d, r.result, ctx)); } });
     }
   };
   const stopRest = async () => {
@@ -619,6 +630,8 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
 
 /** RPE 밑줄 안내: 정책 Backoff는 첫 세트·이후·상한을 구분, 품질 모드는 RPE가 선택임을 알린다 */
 const rpeCaption = (g: DayGroupView, s: PlannedSet, qMode: boolean): string => {
+  if (g.instance.fun?.role === 'menu') return '숫자 없이 무게와 반복수만 기록해도 됩니다. 모든 세트가 상한 반복에 닿으면 다음에 올리라고 안내합니다';
+  if (g.instance.fun?.role === 'main' && s.type === 'top') return `오늘 싱글 목표 @${s.targetRpe}. 끝난 느낌을 고르면 오늘 백오프와 다음 기준 중량이 정해집니다`;
   if (s.type === 'backoff' && BACKOFF_LAST_GUIDE[g.exercise.id] && s.targetRpe !== undefined && s.targetRpe <= 6.5) {
     const first = g.sets.find((x) => x.type === 'backoff')?.id === s.id;
     return first ? `첫 Backoff 목표 @${targetRpe(s)}. 이후 세트는 자연스럽게 올라도 되고, 마지막은 ${BACKOFF_LAST_GUIDE[g.exercise.id]}, 상한 @${s.rpeCap}(목표 아님)`
@@ -970,7 +983,7 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
         </div>
       )}
       {g.instance.note && (
-        <button type="button" onClick={() => setNoteOpen(true)} disabled={disabled} className={cx('mt-1.5 block w-full text-left text-[12.5px] leading-[1.45] text-chalk/80', !focused && 'pl-8')}>
+        <button type="button" onClick={() => setNoteOpen(true)} disabled={disabled} className={cx('mt-1.5 block min-h-11 w-full py-1.5 text-left text-[12.5px] leading-[1.45] text-chalk/80', !focused && 'pl-8')}>
           <span className="text-dust">메모 </span>{focused ? g.instance.note : <span className="line-clamp-1">{g.instance.note}</span>}
         </button>
       )}
@@ -1095,6 +1108,8 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
   const [timerOff, setTimerOff] = useState<string | null>(null);
   const [bwOpen, setBwOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
+  const [funOpen, setFunOpen] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(false);
   useEffect(() => { ensureWeeksFor([date, addDays(date, 7), addDays(date, 14)]); }, [date, db?.settings.programStart]);
   if (!db) return null;
   const today = todayStr();
@@ -1122,6 +1137,22 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
   const restTarget = !lastSet ? 0 : myoMore ? 20 : lastRoutine ? armRoutineRest(lastRoutine) : lastSet.exerciseId.startsWith('arm:') ? ((lastSet.rpe ?? 0) >= 9 ? 210 : 150) : restOf(lastEx);
   const restRange = lastEx && !lastSet?.exerciseId.startsWith('arm:') ? (lastEx.restSec ? undefined : restGuide(lastEx).range) : undefined;
   const moreToDo = groups.some(hasOpen);
+  // 순서제 루틴: 세션을 시작하기 전에는 시작 카드, 시작한 뒤에는 컨디션·백오프 바
+  const fw = funWorkoutOn(db, date);
+  const funOn = funActive(db, date);
+  const showFunStart = funOn && !fw && groups.length === 0 && date <= today && date >= addDays(today, -6) && !readOnly;
+  const fwMain = fw ? Object.values(db.instances).find((i) => i.workoutId === fw.id && i.fun?.role === 'main') : undefined;
+  const fwRecorded = fw ? Object.values(db.performed).some((p) => !p.deleted && p.type !== 'warmup' && !!p.instanceId && db.instances[p.instanceId]?.workoutId === fw.id) : false;
+  const fwBackoff = fwMain?.groups.find((x) => x.type === 'backoff');
+  const changeCond = async (cond: FunCond, bo?: [number, number]) => {
+    if (!fw) return;
+    const r = await run((d, ctx) => changeFunCondition(d, fw.id, cond, bo, ctx));
+    if (r.ok) toast(bo ? `백오프를 ${bo[0]}×${bo[1]}로 바꿨습니다` : `컨디션을 ${FUN_COND[cond].ko}(으)로 바꿨습니다`);
+  };
+  const reselect = async () => {
+    const r = await run((d) => cancelFunSession(d, date));
+    if (r.ok) setFunOpen(true);
+  };
 
   const finish = async () => {
     if (!session) return;
@@ -1172,12 +1203,50 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
       )}
 
       {date === today && <DeloadCard db={db} today={today} disabled={readOnly} />}
+      {funOn && fw?.fun && (
+        <div className="-mx-3 mt-1 border-y border-rail px-4 py-3 text-[13px]">
+          <div className="flex items-center justify-between gap-2">
+            <b className="text-[15px]">{funKindLabel(fw.fun.kind)}</b>
+            <span className="flex shrink-0 gap-1.5">
+              {!fwRecorded && !readOnly && <Chip onClick={() => void reselect()}>메뉴 다시 고르기</Chip>}
+              <Chip onClick={() => setBoardOpen(true)}>기록판</Chip>
+            </span>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="컨디션">
+            {FUN_COND_ORDER.map((k) => (
+              <Chip key={k} aria-pressed={fw.fun!.cond === k} disabled={readOnly || (k === 'test' && fw.fun!.cond !== 'test' && !!db.settings.fun?.testWeeks?.includes(weekStart(date)))}
+                className={fw.fun!.cond === k ? '!bg-chalk !text-iron' : ''} onClick={() => { if (fw.fun!.cond !== k) void changeCond(k); }}>{FUN_COND[k].ko}</Chip>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs leading-[1.5] text-dust">싱글 @{FUN_COND[fw.fun.cond].single}{fwBackoff ? `, 백오프 ${fwBackoff.count}×${fwBackoff.reps} @8` : ''}. 워밍업을 해 보고 몸 상태가 다르면 바꿔도 됩니다.</p>
+          {fw.fun.kind !== 'C' && !readOnly && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-dust">이번만</span>
+              {FUN_BACKOFF_CHOICES.map(([ss, rr]) => {
+                const cur = fwBackoff?.count === ss && fwBackoff?.reps === rr;
+                return <Chip key={`${ss}x${rr}`} aria-pressed={cur} className={cur ? '!bg-chalk !text-iron' : ''} onClick={() => { if (!cur) void changeCond(fw.fun!.cond, [ss, rr]); }}>{ss}×{rr}</Chip>;
+              })}
+            </div>
+          )}
+        </div>
+      )}
+      {showFunStart && (
+        <section className="pt-4">
+          <h2 className="text-[20px] leading-tight font-bold">{date === today ? '오늘 세션' : `${fmtDateKo(date)} 세션`}</h2>
+          <p className="mt-1 text-[13px] leading-[1.5] text-dust">순서대로 A 스쿼트 → B 벤치 → C 스모가 돌아갑니다. 컨디션을 고르고 메뉴를 정하면 시작합니다.</p>
+          <Btn kind="primary" className="mt-3 w-full" onClick={() => setFunOpen(true)}>세션 시작</Btn>
+          <div className="mt-5 border-t border-rail pt-4">
+            <div className="mb-2 flex items-baseline justify-between"><span className="text-[15px] font-bold">이번 주 미션</span><Chip onClick={() => setBoardOpen(true)}>기록판</Chip></div>
+            <MissionList db={db} today={today} />
+          </div>
+        </section>
+      )}
       {offerArm && armNext && (
         <Btn className="mt-1.5 w-full" disabled={readOnly} onClick={async () => { const r = await run((d, ctx) => assignArmDay(d, armNext.dayIndex, date, ctx)); if (r.ok) toast(`ARM ${armNext.block} W${armNext.week} D${armNext.day} 배정`); }}>
           <Plus size={16} aria-hidden />ARM {armNext.block} W{armNext.week} D{armNext.day} 추가
         </Btn>
       )}
-      {groups.length === 0 && (() => {
+      {groups.length === 0 && !showFunStart && (() => {
         const before = !!db.settings.programStart && date < db.settings.programStart;
         // 다음 운동이 있는 날(2주 안)을 찾아 미리 보여 준다
         let next: { d: ISODate; gs: DayGroupView[] } | null = null;
@@ -1217,12 +1286,14 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
           </m.div>
         ))}
       </div>
-      {!readOnly && date >= addDays(today, -6) && groups.some((g) => g.instance.track === 'pb' && hasOpen(g)) && (
+      {!readOnly && !fw && date >= addDays(today, -6) && groups.some((g) => g.instance.track === 'pb' && hasOpen(g)) && (
         <div className="mt-4 flex items-center gap-3 border-t border-rail pt-4">
           <p className="min-w-0 flex-1 text-[13px] leading-[1.5] text-dust">{date === today ? '오늘 못 하면' : date < today ? '이 날 못 했으면' : '이 날 못 하면'} 남은 세트를 이번 주 다른 날과 합칩니다.</p>
           <button type="button" className="press h-11 shrink-0 rounded-[10px] border border-rail px-3.5 text-[13px] font-semibold" onClick={() => setMergeOpen(true)}>다른 날과 합치기</button>
         </div>
       )}
+      {funOpen && <FunStart db={db} date={date} today={today} onClose={() => setFunOpen(false)} onDone={() => undefined} />}
+      {boardOpen && <FunBoard db={db} today={today} onClose={() => setBoardOpen(false)} />}
       {mergeOpen && <MergeFlow db={db} from={date} today={today} onClose={() => setMergeOpen(false)} onDone={(to) => onDate(to)} />}
       {db.settings.restTimer && lastSet && moreToDo && timerOff !== lastSet.id && !edit && !report && <RestTimer key={lastSet.id} since={lastSet.performedAt} target={restTarget} range={restRange} onClose={() => setTimerOff(lastSet.id)} onStart={(sec) => { pendingRest = { afterId: lastSet.id, seconds: sec }; setTimerOff(lastSet.id); toast(`휴식 ${Math.floor(sec / 60)}분 ${sec % 60}초를 다음 세트에 기록합니다`); }} />}
       {edit && <RecordSheet t={edit} onClose={() => setEdit(null)} />}
