@@ -69,10 +69,10 @@ const OverrideSheet = ({ db, p, onClose }: { db: Db; p: ArmPrescription; onClose
       <div className="mt-2 rounded-lg bg-deck p-2.5 text-sm"><span className="text-dust">추출 원문: </span>{p.prescription_source}</div>
       <div className="mt-3 grid grid-cols-4 gap-2">
         {([['sets', '세트'], ['reps', '반복'], ['secs', '초'], ['rpe', 'RPE']] as const).map(([k, l]) => (
-          <label key={k} className="text-xs text-dust">{l}<input className="field num mt-1 px-1 text-center" type="number" inputMode="decimal" step="any" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} /></label>
+          <label key={k} className="text-[13px] text-dust">{l}<input className="field num mt-1 px-1 text-center" type="number" inputMode="decimal" step="any" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} /></label>
         ))}
       </div>
-      <p className="mt-2 text-xs text-dust">PDF 표기는 "반복 × 세트"입니다. 예: 6x3 = 6회 × 3세트.</p>
+      <p className="mt-2 text-[13px] text-dust">PDF 표기는 "반복 × 세트"입니다. 예: 6x3 = 6회 × 3세트.</p>
     </Sheet>
   );
 };
@@ -139,7 +139,7 @@ export const ArmScreen = ({ go }: { go: (tab: string, date?: ISODate) => void })
     <div>
       <header><h1 className="text-lg font-extrabold">ARM</h1><p className="num mt-0.5 text-[13px] text-dust">{arm.blockOrder.join(' → ')}</p><p className="num text-[13px] text-dust">전체 {days.length}일 중 {db.settings.armCursor}일 배정</p></header>
       <ArmRoutinePanel db={db} today={today} />
-      {db.settings.armRoutine?.active && <p className="mt-3 rounded-xl border border-rail p-3 text-xs leading-[1.5] text-dust">아래는 ARM SYSTEM입니다. 팔씨름 루틴이 켜져 있는 날에는 ARM SYSTEM Day를 따로 배정하지 않아도 됩니다. 진행 위치는 그대로 보존됩니다.</p>}
+      {db.settings.armRoutine?.active && <p className="mt-3 rounded-xl border border-rail p-3 text-[13px] leading-[1.5] text-dust">아래는 ARM SYSTEM입니다. 팔씨름 루틴이 켜져 있는 날에는 ARM SYSTEM Day를 따로 배정하지 않아도 됩니다. 진행 위치는 그대로 보존됩니다.</p>}
 
       <SectionTitle>다음 Day 배정</SectionTitle>
       <div className="rounded-xl bg-steel p-3">
@@ -150,14 +150,14 @@ export const ArmScreen = ({ go }: { go: (tab: string, date?: ISODate) => void })
               {weekPlan.map((x) => <li key={x.date} className="flex justify-between"><span>{x.ref.block} W{x.ref.week} D{x.ref.day}</span><span className="text-dust">{fmtDateKo(x.date)}</span></li>)}
             </ul>
             <Btn kind="primary" className="mt-2 w-full" onClick={assignWeek}>{weekPlan.length}일 한 번에 배정</Btn>
-            <p className="mt-1 text-xs text-dust">기본 요일(아래 운영 방식)에 맞춰 놓습니다. 오늘 화면에서도 ARM 요일이면 버튼 한 번으로 그날 Day를 추가할 수 있습니다.</p>
+            <p className="mt-1 text-[13px] text-dust">기본 요일(아래 운영 방식)에 맞춰 놓습니다. 오늘 화면에서도 ARM 요일이면 버튼 한 번으로 그날 Day를 추가할 수 있습니다.</p>
           </div>
         )}
         {next ? (
           <>
             <div className="text-lg font-extrabold">{next.block} <span className="num">Week {next.week} Day {next.day}</span></div>
-            <p className="mt-1 text-xs text-dust">달력이 넘어가도 주차가 자동으로 올라가지 않습니다. 직접 배정할 때만 다음 Day로 진행하며, 배정 시점의 처방이 그대로 기록됩니다.</p>
-            <label className="mt-3 block text-xs text-dust">수행할 날짜
+            <p className="mt-1 text-[13px] text-dust">달력이 넘어가도 주차가 자동으로 올라가지 않습니다. 직접 배정할 때만 다음 Day로 진행하며, 배정 시점의 처방이 그대로 기록됩니다.</p>
+            <label className="mt-3 block text-[13px] text-dust">수행할 날짜
               <input className="field num mt-1" type="date" value={target} onChange={(e) => setDate(e.target.value)} />
             </label>
             {crossesWeek && (
@@ -187,7 +187,7 @@ export const ArmScreen = ({ go }: { go: (tab: string, date?: ISODate) => void })
         <Row label="팔 기록">
           <div className="flex gap-1">{(['separate', 'both'] as const).map((m) => <button key={m} type="button" aria-pressed={db.settings.armSideMode === m} onClick={() => void run(() => ({ settings: { armSideMode: m } }))} className={cx('h-11 rounded-lg border px-3 text-sm font-semibold', db.settings.armSideMode === m ? 'border-p15 bg-p15/15' : 'border-rail text-dust')}>{m === 'separate' ? '좌·우 따로' : '한 번에'}</button>)}</div>
         </Row>
-        {db.settings.armMode === 2 && <p className="pb-2 text-xs text-dust">주 2일 모드에서도 운동을 지우거나 처방을 합치지 않습니다. Day를 순서대로 주 2회 배정하고, 넘길 Day가 있으면 위에서 직접 건너뛰세요.</p>}
+        {db.settings.armMode === 2 && <p className="pb-2 text-[13px] text-dust">주 2일 모드에서도 운동을 지우거나 처방을 합치지 않습니다. Day를 순서대로 주 2회 배정하고, 넘길 Day가 있으면 위에서 직접 건너뛰세요.</p>}
       </div>
 
       <SectionTitle>배정한 Day</SectionTitle>
@@ -198,7 +198,7 @@ export const ArmScreen = ({ go }: { go: (tab: string, date?: ISODate) => void })
             const d = Object.values(db.plannedSets).find((s) => s.workoutId === w.id && s.status !== 'removed')?.plannedDate ?? w.originalDate;
             return (
               <li key={w.id} className="flex min-h-[52px] items-center justify-between gap-2 py-1.5 text-sm">
-                <button type="button" className="min-h-11 text-left" onClick={() => go('day', d)}><div>{w.label.replace('ARM · ', '')}</div><div className="num text-xs text-dust">{fmtDateKo(d)}{d !== w.originalDate ? ` (원래 ${fmtDateKo(w.originalDate)})` : ''}</div></button>
+                <button type="button" className="min-h-11 text-left" onClick={() => go('day', d)}><div>{w.label.replace('ARM · ', '')}</div><div className="num text-[13px] text-dust">{fmtDateKo(d)}{d !== w.originalDate ? ` (원래 ${fmtDateKo(w.originalDate)})` : ''}</div></button>
                 <span className="flex items-center gap-1.5"><Badge tone={st === 'completed' ? 'ok' : st === 'overdue' ? 'bad' : 'mute'}>{STATUS_LABEL[st]}</Badge>
                   {st === 'planned' && <Btn onClick={() => void run((x) => unassignArmDay(x, w.id))}>배정 취소</Btn>}</span>
               </li>
@@ -207,7 +207,7 @@ export const ArmScreen = ({ go }: { go: (tab: string, date?: ISODate) => void })
         </ul>
       )}
 
-      <SectionTitle right={<label className="flex min-h-11 items-center gap-2 text-xs text-dust"><input type="checkbox" className="h-5 w-5" checked={showExcluded} onChange={(e) => setShowExcluded(e.target.checked)} />제외 항목 보기</label>}>처방 라이브러리</SectionTitle>
+      <SectionTitle right={<label className="flex min-h-11 items-center gap-2 text-[13px] text-dust"><input type="checkbox" className="h-5 w-5" checked={showExcluded} onChange={(e) => setShowExcluded(e.target.checked)} />제외 항목 보기</label>}>처방 라이브러리</SectionTitle>
       <div className="flex gap-2">
         <select className="field flex-1" value={selBlock} onChange={(e) => { setBlock(e.target.value); setWeek(0); }} aria-label="블록">{arm.blockOrder.map((b) => <option key={b}>{b}</option>)}</select>
         <select className="field num w-28" value={selWeek} onChange={(e) => setWeek(Number(e.target.value))} aria-label="주차">{weeks.map((w) => <option key={w} value={w}>Week {w}</option>)}</select>
@@ -225,7 +225,7 @@ export const ArmScreen = ({ go }: { go: (tab: string, date?: ISODate) => void })
                   <button type="button" className={cx('w-full py-2 text-left', excluded && 'opacity-55')} onClick={() => setOv(raw)}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="text-sm font-semibold">{p.order}. {p.exercise}{p.load_note ? ` (${p.load_note})` : ''}</div>
-                      <div className="num shrink-0 text-right text-sm">{volText(p)}<div className="text-xs text-dust">{intText(p)}</div></div>
+                      <div className="num shrink-0 text-right text-sm">{volText(p)}<div className="text-[13px] text-dust">{intText(p)}</div></div>
                     </div>
                     <div className="mt-1 flex flex-wrap gap-1">
                       {p.rom && <Badge tone="info">{p.rom}</Badge>}
@@ -235,7 +235,7 @@ export const ArmScreen = ({ go }: { go: (tab: string, date?: ISODate) => void })
                       {db.armOverrides[p.id] && <Badge tone="warn">교정됨</Badge>}
                       {p.verification_status !== 'verified_visual' && p.verification_status !== 'dual_ocr_match' && p.verification_status !== 'manually_checked' && p.verification_status !== 'source_missing' && <Badge>{VERIFY_KO[p.verification_status] ?? p.verification_status}</Badge>}
                     </div>
-                    <div className="mt-1 text-xs text-dust">원문: {p.prescription_source}</div>
+                    <div className="mt-1 text-[13px] text-dust">원문: {p.prescription_source}</div>
                   </button>
                 </li>
               );
@@ -246,13 +246,13 @@ export const ArmScreen = ({ go }: { go: (tab: string, date?: ISODate) => void })
 
       <SectionTitle>운동 영상 링크</SectionTitle>
       <div className="rounded-xl bg-steel p-3">
-        <p className="text-xs text-dust">PDF에는 영상 메뉴 제목만 있고 주소가 없습니다. 가지고 있는 Video Library 주소를 직접 등록하세요(HTTPS만 허용, 이 기기에만 저장).</p>
+        <p className="text-[13px] text-dust">PDF에는 영상 메뉴 제목만 있고 주소가 없습니다. 가지고 있는 Video Library 주소를 직접 등록하세요(HTTPS만 허용, 이 기기에만 저장).</p>
         <ul className="mt-2 space-y-2">
           {arm.videoLibrary.map((c) => {
             const cur = links[c.id] ?? db.armLinks[c.id]?.url ?? '';
             return (
               <li key={c.id}>
-                <label className="text-xs text-dust">{c.title}
+                <label className="text-[13px] text-dust">{c.title}
                   <div className="mt-1 flex gap-1.5">
                     <input className="field min-w-0 flex-1 text-sm" type="url" inputMode="url" placeholder="https://" value={cur} onChange={(e) => setLinks({ ...links, [c.id]: e.target.value })} />
                     <Btn disabled={links[c.id] === undefined} onClick={async () => { const r = await run((_, ctx) => saveArmVideoLink(c.id, cur, ctx)); if (r.ok) { const n = { ...links }; delete n[c.id]; setLinks(n); toast(cur.trim() ? '링크를 저장했습니다' : '링크를 지웠습니다'); } }}>저장</Btn>
@@ -270,7 +270,7 @@ export const ArmScreen = ({ go }: { go: (tab: string, date?: ISODate) => void })
           <dl className="rounded-xl bg-steel px-3 py-1 text-sm">
             {guide.map(([k, v]) => <div key={k} className="flex justify-between gap-3 py-1.5"><dt className="shrink-0 text-dust">{GUIDE_KO[k] ?? k}</dt><dd className="text-right">{v}</dd></div>)}
           </dl>
-          <p className="mt-1 text-xs text-dust">ARM은 PDF의 RPE를 그대로 따릅니다(RPE 9~9.5 포함). 일반 운동의 상한 @8을 적용하지 않으며, 통증·피로가 있으면 직접 낮춰서 수행하세요.</p>
+          <p className="mt-1 text-[13px] text-dust">ARM은 PDF의 RPE를 그대로 따릅니다(RPE 9~9.5 포함). 일반 운동의 상한 @8을 적용하지 않으며, 통증·피로가 있으면 직접 낮춰서 수행하세요.</p>
         </>
       )}
 

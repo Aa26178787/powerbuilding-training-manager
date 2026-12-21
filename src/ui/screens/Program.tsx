@@ -13,13 +13,13 @@ const num = (v: string, fallback: number) => (v === '' || Number.isNaN(Number(v)
 const GroupEditor = ({ g, onChange }: { g: SetGroupSpec; onChange: (g: SetGroupSpec) => void }) => {
   const range = g.repMin !== undefined;
   const F = ({ label, value, on }: { label: string; value: number | undefined; on: (n: number) => void }) => (
-    <label className="text-[11px] text-dust">{label}
+    <label className="text-[12px] text-dust">{label}
       <input className="field num mt-0.5 px-1 text-center" type="number" inputMode="decimal" step="any" value={value ?? ''} onChange={(e) => on(num(e.target.value, value ?? 0))} />
     </label>
   );
   return (
     <div className="mt-1.5">
-      <div className="mb-1 text-xs font-semibold">{g.type === 'top' ? 'Top Set' : g.type === 'backoff' ? 'Backoff' : g.type === 'straight' ? 'Straight Sets' : '작업 세트'}</div>
+      <div className="mb-1 text-[13px] font-semibold">{g.type === 'top' ? 'Top Set' : g.type === 'backoff' ? 'Backoff' : g.type === 'straight' ? 'Straight Sets' : '작업 세트'}</div>
       <div className="grid grid-cols-5 gap-1.5">
         <F label="세트" value={g.count} on={(n) => onChange({ ...g, count: Math.round(n) })} />
         {range ? <><F label="최소 회" value={g.repMin} on={(n) => onChange({ ...g, repMin: Math.round(n) })} /><F label="최대 회" value={g.repMax} on={(n) => onChange({ ...g, repMax: Math.round(n) })} /></>
@@ -118,15 +118,15 @@ export const ProgramScreen = () => {
                 <div className="min-w-0">
                   <div className="font-bold">{slot ? slot.name : ex?.name ?? it.exerciseId}</div>
                   {slot && <div className="truncate text-[13px] text-chalk/80">{ex?.name ?? exId}</div>}
-                  <div className="num text-xs text-dust">{describe(it)}{it.note ? `, ${it.note}` : ''}</div>
+                  <div className="num text-[13px] text-dust">{describe(it)}{it.note ? `, ${it.note}` : ''}</div>
                 </div>
                 <div className="flex shrink-0 gap-1">{it.required && <Badge>필수</Badge>}<Badge tone="info">{it.model === 'top_backoff' ? 'Top+Backoff' : it.model === 'straight_linear' ? '선형 증량' : 'Double Progression'}</Badge></div>
               </div>
               <details>
-                <summary className="tap flex cursor-pointer items-center text-xs text-dust">편집</summary>
+                <summary className="tap flex cursor-pointer items-center text-[13px] text-dust">편집</summary>
                 {slot && (
                   <div className="mt-2 grid grid-cols-2 gap-1.5">
-                    <label className="text-[11px] text-dust">부위·패턴(슬롯)
+                    <label className="text-[12px] text-dust">부위·패턴(슬롯)
                       <select className="field mt-0.5 w-full" value={slot.id} onChange={(e) => edit((d) => {
                         // 다른 슬롯으로 바꾸면 그 슬롯의 첫 운동(즐겨찾기 우선)으로 채운다
                         const t = dayOf(d).items[idx]; t.slotId = e.target.value;
@@ -136,7 +136,7 @@ export const ProgramScreen = () => {
                         {CATEGORIES.map((c) => { const list = allSlots(db).filter((x) => x.categoryId === c.id); return list.length ? <optgroup key={c.id} label={c.name}>{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup> : null; })}
                       </select>
                     </label>
-                    <label className="text-[11px] text-dust">선택 운동
+                    <label className="text-[12px] text-dust">선택 운동
                       <select className="field mt-0.5 w-full" value={exId} onChange={(e) => edit((d) => { dayOf(d).items[idx].exerciseId = e.target.value; })}>
                         {slotOptions(db, slot.id).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                       </select>
@@ -145,7 +145,7 @@ export const ProgramScreen = () => {
                 )}
                 {it.groups.map((g, gi) => <GroupEditor key={gi} g={g} onChange={(ng) => edit((d) => { dayOf(d).items[idx].groups[gi] = ng; })} />)}
                 <div className="mt-2 grid grid-cols-2 gap-1.5">
-                  <label className="text-[11px] text-dust">진행 방식
+                  <label className="text-[12px] text-dust">진행 방식
                     <select className="field mt-0.5 w-full" value={it.model} disabled={it.model === 'top_backoff'} onChange={(e) => edit((d) => {
                       const t = dayOf(d).items[idx]; t.model = e.target.value as PrescriptionTemplate['model'];
                       t.groups = t.groups.map((g) => (t.model === 'straight_linear' ? { ...g, type: 'straight', reps: g.reps ?? g.repMax, repMin: undefined, repMax: undefined } : { ...g, type: 'volume', repMin: g.repMin ?? g.reps, repMax: g.repMax ?? g.reps, reps: undefined }));
@@ -155,7 +155,7 @@ export const ProgramScreen = () => {
                       <option value="straight_linear">선형 증량</option>
                     </select>
                   </label>
-                  <label className="text-[11px] text-dust">증량 단위 {U()}
+                  <label className="text-[12px] text-dust">증량 단위 {U()}
                     <input className="field num mt-0.5" type="number" inputMode="decimal" step="any" value={incr[exId] ?? (ex ? incDisp(ex) : '')} onChange={(e) => { setIncr({ ...incr, [exId]: Number(e.target.value) }); if (!draft) setDraft(resolved()); }} />
                   </label>
                 </div>
@@ -175,7 +175,7 @@ export const ProgramScreen = () => {
       {draft && (
         <div className="sticky bottom-20 z-10 mt-4 rounded-xl border border-p15 bg-steel p-3 shadow-lg">
           <div className="text-sm font-bold">저장하지 않은 변경이 있습니다</div>
-          <p className="mt-1 text-xs text-dust">{fmtDateKo(applyFrom)} 주부터 적용됩니다. {started ? '이번 주는 주 시작 시점의 계획을 유지하고, ' : ''}지난 세션의 처방과 기록은 바뀌지 않습니다. 이번 주 조정은 캘린더·오늘 화면의 이동·세트 추가·축소로 하세요.</p>
+          <p className="mt-1 text-[13px] text-dust">{fmtDateKo(applyFrom)} 주부터 적용됩니다. {started ? '이번 주는 주 시작 시점의 계획을 유지하고, ' : ''}지난 세션의 처방과 기록은 바뀌지 않습니다. 이번 주 조정은 캘린더·오늘 화면의 이동·세트 추가·축소로 하세요.</p>
           <input className="field mt-2" placeholder="변경 메모(예: 로우 5→4세트)" maxLength={100} value={note} onChange={(e) => setNote(e.target.value)} />
           <div className="mt-2 flex gap-2"><Btn className="flex-1" onClick={() => setDraft(null)}>되돌리기</Btn><Btn kind="primary" className="flex-1" onClick={save}>새 버전으로 저장</Btn></div>
         </div>
@@ -186,32 +186,32 @@ export const ProgramScreen = () => {
         {Object.values(db.versions).sort((a, b) => b.version - a.version).map((v) => (
           <li key={v.id} className="num flex min-h-[44px] items-center justify-between gap-2 py-1.5 text-sm">
             <span>버전 {v.version}{v.changeNote ? ` ${v.changeNote}` : ''}</span>
-            <span className="text-xs text-dust">{v.effectiveFrom < '2001' ? '처음부터' : `${fmtDateKo(v.effectiveFrom)} 주부터`}</span>
+            <span className="text-[13px] text-dust">{v.effectiveFrom < '2001' ? '처음부터' : `${fmtDateKo(v.effectiveFrom)} 주부터`}</span>
           </li>
         ))}
       </ul>
 
       {adding && (
         <Sheet title={`${WEEKDAY_KO[wd]}요일에 추가`} onClose={() => setAdding(false)}>
-          <div className="text-xs font-bold text-dust">슬롯 처방(근비대 보조)</div>
+          <div className="text-[13px] font-bold text-dust">슬롯 처방(근비대 보조)</div>
           <div className="mt-1 grid grid-cols-2 gap-1.5">
-            <label className="text-[11px] text-dust">Category<select className="field mt-0.5 w-full" value={ns.cat} onChange={(e) => setNs({ ...ns, cat: e.target.value, slot: '', ex: '' })}>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-            <label className="text-[11px] text-dust">Slot<select className="field mt-0.5 w-full" value={ns.slot} onChange={(e) => setNs({ ...ns, slot: e.target.value, ex: slotOptions(db, e.target.value)[0]?.id ?? '' })}><option value="">고르세요</option>{slotsInCat.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+            <label className="text-[12px] text-dust">Category<select className="field mt-0.5 w-full" value={ns.cat} onChange={(e) => setNs({ ...ns, cat: e.target.value, slot: '', ex: '' })}>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+            <label className="text-[12px] text-dust">Slot<select className="field mt-0.5 w-full" value={ns.slot} onChange={(e) => setNs({ ...ns, slot: e.target.value, ex: slotOptions(db, e.target.value)[0]?.id ?? '' })}><option value="">고르세요</option>{slotsInCat.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
           </div>
-          <label className="mt-1.5 block text-[11px] text-dust">선택 운동<select className="field mt-0.5 w-full" value={ns.ex} disabled={!ns.slot} onChange={(e) => setNs({ ...ns, ex: e.target.value })}>{ns.slot && !slotOptions(db, ns.slot).length && <option value="">라이브러리에 운동을 먼저 추가하세요</option>}{ns.slot && slotOptions(db, ns.slot).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+          <label className="mt-1.5 block text-[12px] text-dust">선택 운동<select className="field mt-0.5 w-full" value={ns.ex} disabled={!ns.slot} onChange={(e) => setNs({ ...ns, ex: e.target.value })}>{ns.slot && !slotOptions(db, ns.slot).length && <option value="">라이브러리에 운동을 먼저 추가하세요</option>}{ns.slot && slotOptions(db, ns.slot).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
           <div className="mt-1.5 grid grid-cols-4 gap-1.5">
             {([['sets', '세트'], ['repMin', '최소 회'], ['repMax', '최대 회'], ['rpe', '목표 RPE']] as const).map(([k, l]) => (
-              <label key={k} className="text-[11px] text-dust">{l}<input className="field num mt-0.5 px-1 text-center" type="number" inputMode="decimal" value={ns[k]} onChange={(e) => setNs({ ...ns, [k]: e.target.value })} /></label>
+              <label key={k} className="text-[12px] text-dust">{l}<input className="field num mt-0.5 px-1 text-center" type="number" inputMode="decimal" value={ns[k]} onChange={(e) => setNs({ ...ns, [k]: e.target.value })} /></label>
             ))}
           </div>
           <Btn kind="primary" className="mt-2 w-full" disabled={!ns.slot || !ns.ex} onClick={addSlotItem}>슬롯 처방 추가</Btn>
-          <div className="mt-4 text-xs font-bold text-dust">고정 운동</div>
+          <div className="mt-4 text-[13px] font-bold text-dust">고정 운동</div>
           <div className="mt-1 max-h-56 divide-y divide-rail overflow-y-auto rounded-lg bg-deck">
             {Object.values(db.exercises).filter((e) => e.role !== 'arm' && !e.archived && (e.fixed || e.role === 'comp')).map((e) => (
               <button key={e.id} type="button" className="tap flex w-full items-center px-3 text-left text-sm" onClick={() => addExisting(e)}>{e.name}</button>
             ))}
           </div>
-          <p className="mt-2 text-[12px] text-dust">새 운동은 더보기의 운동 라이브러리에서 등록합니다.</p>
+          <p className="mt-2 text-[13px] text-dust">새 운동은 더보기의 운동 라이브러리에서 등록합니다.</p>
         </Sheet>
       )}
     </div>

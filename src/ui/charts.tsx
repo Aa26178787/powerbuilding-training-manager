@@ -33,7 +33,7 @@ export const LineChart = ({ labels, series, unit, hollow, title }: {
   return (
     <figure className="m-0">
       {series.length > 1 && (
-        <div className="mb-1 flex gap-3 text-xs text-dust">
+        <div className="mb-1 flex gap-3 text-[13px] text-dust">
           {series.map((s) => <span key={s.name} className="flex items-center gap-1"><span className="inline-block h-0.5 w-4" style={{ background: `var(--color-${s.color})` }} />{s.name}</span>)}
         </div>
       )}
@@ -66,19 +66,19 @@ export const LineChart = ({ labels, series, unit, hollow, title }: {
           })}
         </svg>
         {hover !== null && (
-          <div className={cx('num pointer-events-none absolute top-0 rounded-lg border border-rail bg-iron px-2 py-1 text-xs shadow', x(hover) > W / 2 ? 'left-10' : 'right-2')}>
+          <div className={cx('num pointer-events-none absolute top-0 rounded-lg border border-rail bg-iron px-2 py-1 text-[13px] shadow', x(hover) > W / 2 ? 'left-10' : 'right-2')}>
             <div className="font-bold">{labels[hover]}</div>
             {series.map((s) => <div key={s.name}><span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: `var(--color-${s.color})` }} />{series.length > 1 ? `${s.name} ` : ''}{s.values[hover] === null ? '—' : `${fmt(s.values[hover] as number)}${unit}`}</div>)}
           </div>
         )}
       </div>
       <details className="mt-1">
-        <summary className="tap flex cursor-pointer items-center text-xs text-dust">표로 보기</summary>
-        <table className="num w-full text-xs">
+        <summary className="tap flex cursor-pointer items-center text-[13px] text-dust">표로 보기</summary>
+        <table className="num w-full text-[13px]">
           <thead><tr className="text-left text-dust"><th className="py-1 font-normal">날짜</th>{series.map((s) => <th key={s.name} className="py-1 text-right font-normal">{s.name}{unit ? ` (${unit})` : ''}</th>)}</tr></thead>
           <tbody>{labels.map((l, i) => <tr key={i} className="border-t border-rail"><td className="py-1">{l}{hollow?.[i] ? ' *' : ''}</td>{series.map((s) => <td key={s.name} className="py-1 text-right">{s.values[i] === null ? '—' : fmt(s.values[i] as number)}</td>)}</tr>)}</tbody>
         </table>
-        {hollow?.some(Boolean) && <p className="mt-1 text-xs text-dust">* 이상 태그가 있는 기록(그래프에서 속이 빈 점)</p>}
+        {hollow?.some(Boolean) && <p className="mt-1 text-[13px] text-dust">* 이상 태그가 있는 기록(그래프에서 속이 빈 점)</p>}
       </details>
     </figure>
   );
@@ -89,7 +89,7 @@ export const StackedBars = ({ rows, names }: { rows: { label: string; a: number;
   const max = Math.max(1, ...rows.map((r) => r.a + r.b));
   return (
     <div>
-      <div className="mb-2 flex gap-3 text-xs text-dust">
+      <div className="mb-2 flex gap-3 text-[13px] text-dust">
         <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-c1" />{names[0]}</span>
         <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-c2" />{names[1]}</span>
       </div>

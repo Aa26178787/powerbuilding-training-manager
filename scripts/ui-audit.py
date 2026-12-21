@@ -60,7 +60,7 @@ with sync_playwright() as p:
     pg.fill('input[type=date]', '2026-11-09'); pg.fill('input[placeholder="예: 66.0"]', '66')
     seeds = pg.locator('.divide-y input')
     for i, v in enumerate(['150', '5', '8', '105', '5', '8', '180', '4', '8', '170', '4', '8']): seeds.nth(i).fill(v); seeds.nth(i).blur()
-    pg.wait_for_timeout(300); pg.tap('button:has-text("부터 시작")'); pg.wait_for_selector('text=원본 달성률')
+    pg.wait_for_timeout(300); pg.tap('button:has-text("부터 시작")'); pg.wait_for_selector('text=오늘 세션')
     if theme == 'light':
         pg.tap('nav >> text=더보기'); pg.locator('text=설정').first.tap(); pg.wait_for_timeout(300)
         pg.locator('select').filter(has_text='어둡게').select_option('light'); pg.wait_for_timeout(300)

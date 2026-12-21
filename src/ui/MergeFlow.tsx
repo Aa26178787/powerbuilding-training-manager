@@ -15,11 +15,11 @@ const DecisionRow = ({ d, restored, onToggle }: { d: MergeDecision; restored: bo
         <span className="truncate">{d.name}</span>
         {d.side === 'from' && <Badge tone="info">옮겨옴</Badge>}
       </div>
-      {d.reason && <div className="text-xs leading-[1.4] text-dust">{d.reason}</div>}
+      {d.reason && <div className="text-[13px] leading-[1.4] text-dust">{d.reason}</div>}
     </div>
-    <span className="num shrink-0 text-xs text-dust">{d.action === 'keep' ? `${d.after}세트` : `${d.before} → ${d.after}세트`}</span>
+    <span className="num shrink-0 text-[13px] text-dust">{d.action === 'keep' ? `${d.after}세트` : `${d.before} → ${d.after}세트`}</span>
     {onToggle && (
-      <label className="flex h-11 shrink-0 cursor-pointer items-center gap-1.5 text-xs">
+      <label className="flex h-11 shrink-0 cursor-pointer items-center gap-1.5 text-[13px]">
         <input type="checkbox" className="h-5 w-5 accent-[var(--color-p15)]" checked={restored} onChange={onToggle} aria-label={`${d.name} 되살리기`} />되살리기
       </label>
     )}
@@ -70,15 +70,15 @@ export const MergeFlow = ({ db, from, today, onClose, onDone }: { db: Db; from: 
       ) : (
         <div className="space-y-4">
           <fieldset>
-            <legend className="mb-1 text-xs font-bold text-dust">합칠 날 (점수가 낮을수록 손실·회복 부담이 적음)</legend>
+            <legend className="mb-1 text-[13px] font-bold text-dust">합칠 날 (점수가 낮을수록 손실·회복 부담이 적음)</legend>
             <div className="divide-y divide-rail overflow-hidden rounded-lg bg-deck">
               {options.map((o) => (
                 <button key={o.to} type="button" aria-pressed={to === o.to} onClick={() => pick(o.to)}
                   className={cx('flex min-h-[52px] w-full items-center gap-2 px-3 text-left text-sm', to === o.to && 'bg-p15/15')}>
                   <span className="min-w-0 flex-1">
                     <span className="font-semibold">{fmtDateKo(o.to)}</span>
-                    <span className="ml-1.5 text-xs text-dust">{o.to < from ? '앞당기기' : '미루기'}</span>
-                    <span className="num block text-xs text-dust">본세트 {o.totalSets} · 약 {o.estMinutes}분 · 점수 {o.score}</span>
+                    <span className="ml-1.5 text-[13px] text-dust">{o.to < from ? '앞당기기' : '미루기'}</span>
+                    <span className="num block text-[13px] text-dust">본세트 {o.totalSets} · 약 {o.estMinutes}분 · 점수 {o.score}</span>
                   </span>
                   {o === rec && <Badge tone="ok">추천</Badge>}
                   {o.blocked && <Badge tone="bad">회복 부족</Badge>}
@@ -95,7 +95,7 @@ export const MergeFlow = ({ db, from, today, onClose, onDone }: { db: Db; from: 
               </ol>
               {dropped.length > 0 && (
                 <>
-                  <div className="mt-3 border-t border-rail pt-2 text-xs font-bold text-dust">생략 ({dropped.reduce((n, d) => n + d.before, 0)}세트)</div>
+                  <div className="mt-3 border-t border-rail pt-2 text-[13px] font-bold text-dust">생략 ({dropped.reduce((n, d) => n + d.before, 0)}세트)</div>
                   <ul className="divide-y divide-rail">
                     {dropped.map((d) => <DecisionRow key={d.instanceId} d={d} restored={false} onToggle={() => toggle(d.instanceId)} />)}
                   </ul>
@@ -118,7 +118,7 @@ export const MergeFlow = ({ db, from, today, onClose, onDone }: { db: Db; from: 
                   <input type="checkbox" className="h-5 w-5 accent-[var(--color-p25)]" checked={ack} onChange={(e) => setAck(e.target.checked)} />경고를 확인했고 이대로 합칩니다
                 </label>
               )}
-              <p className="mt-2 text-xs leading-[1.5] text-dust">주종목이 2개면 두 번째 주종목은 백오프 1세트를 줄이고, 뒤쪽 백오프 RPE 상한을 0.5 낮춥니다. 첫 백오프가 @7을 넘으면 1세트 더 줄이라고 안내합니다. 원래 날짜는 기록에 남습니다. 합친 날의 백오프는 과부하 판정과 RPE drift 비교에서 빠지고, 중량 진행은 평소대로 반영됩니다. 회복 기준과 점수는 일반 원칙을 숫자로 옮긴 것이라 컨디션을 우선하세요.</p>
+              <p className="mt-2 text-[13px] leading-[1.5] text-dust">주종목이 2개면 두 번째 주종목은 백오프 1세트를 줄이고, 뒤쪽 백오프 RPE 상한을 0.5 낮춥니다. 첫 백오프가 @7을 넘으면 1세트 더 줄이라고 안내합니다. 원래 날짜는 기록에 남습니다. 합친 날의 백오프는 과부하 판정과 RPE drift 비교에서 빠지고, 중량 진행은 평소대로 반영됩니다. 회복 기준과 점수는 일반 원칙을 숫자로 옮긴 것이라 컨디션을 우선하세요.</p>
             </div>
           )}
         </div>

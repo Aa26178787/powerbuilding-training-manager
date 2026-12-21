@@ -18,9 +18,9 @@ const tone = (s: WorkoutStatus) => (s === 'completed' ? 'ok' : s === 'missed' ||
 
 const PlanList = ({ title, groups }: { title: string; groups: DayGroup[] }) => (
   <div className="min-w-0 flex-1">
-    <div className="mb-1 text-xs font-bold text-dust">{title}</div>
-    {groups.length === 0 ? <div className="text-xs text-dust">운동 없음</div> : (
-      <ol className="space-y-0.5 text-xs">
+    <div className="mb-1 text-[13px] font-bold text-dust">{title}</div>
+    {groups.length === 0 ? <div className="text-[13px] text-dust">운동 없음</div> : (
+      <ol className="space-y-0.5 text-[13px]">
         {groups.map((g, i) => <li key={g.instanceId} className="num"><span className="text-dust">{i + 1}.</span> {g.name} <span className="text-dust">{g.open}세트{g.done ? ` (+완료 ${g.done})` : ''}</span></li>)}
       </ol>
     )}
@@ -61,7 +61,7 @@ const ChangeFlow = ({ db, date, onClose }: { db: Db; date: ISODate; onClose: () 
       {groups.length === 0 ? <Empty>이 날짜에 옮길 수 있는 예정 세트가 없습니다. 완료한 세트는 옮길 수 없습니다.</Empty> : (
         <div className="space-y-4">
           <fieldset>
-            <legend className="mb-1 text-xs font-bold text-dust">무엇을 할까요</legend>
+            <legend className="mb-1 text-[13px] font-bold text-dust">무엇을 할까요</legend>
             <div className="grid grid-cols-2 gap-1.5">
               {([['move', '다른 날로 이동·병합'], ['swap', '두 날짜 맞교환'], ['excuse', '면제(휴관·사정)'], ['remove', '삭제·중복 제거']] as const).map(([k, l]) => (
                 <button key={k} type="button" aria-pressed={action === k} onClick={() => { setAction(k); setAck(false); }} className={cx('tap rounded-lg border px-2 text-sm font-semibold', action === k ? 'border-p15 bg-p15/15' : 'border-rail text-dust')}>{l}</button>
@@ -70,13 +70,13 @@ const ChangeFlow = ({ db, date, onClose }: { db: Db; date: ISODate; onClose: () 
           </fieldset>
           {action !== 'swap' && (
             <fieldset>
-              <legend className="mb-1 text-xs font-bold text-dust">대상 운동. 일부만 고르면 세션이 나뉩니다</legend>
+              <legend className="mb-1 text-[13px] font-bold text-dust">대상 운동. 일부만 고르면 세션이 나뉩니다</legend>
               <div className="divide-y divide-rail overflow-hidden rounded-lg bg-deck">
                 {groups.map((g) => (
                   <label key={g.instance.id} className="flex min-h-[44px] cursor-pointer items-center gap-3 px-3 text-sm">
                     <input type="checkbox" className="h-5 w-5 accent-[var(--color-p15)]" checked={picked.includes(g.instance.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, g.instance.id] : picked.filter((x) => x !== g.instance.id))} />
                     <span className="flex-1">{g.instance.exerciseName}</span>
-                    <span className="num text-xs text-dust">{g.sets.filter((s) => s.status === 'planned').length}세트</span>
+                    <span className="num text-[13px] text-dust">{g.sets.filter((s) => s.status === 'planned').length}세트</span>
                   </label>
                 ))}
               </div>
@@ -84,16 +84,16 @@ const ChangeFlow = ({ db, date, onClose }: { db: Db; date: ISODate; onClose: () 
           )}
           {(action === 'move' || action === 'swap') && (
             <fieldset>
-              <legend className="mb-1 text-xs font-bold text-dust">{action === 'move' ? '옮길 날짜' : '맞교환할 날짜'}</legend>
+              <legend className="mb-1 text-[13px] font-bold text-dust">{action === 'move' ? '옮길 날짜' : '맞교환할 날짜'}</legend>
               <div className="flex flex-wrap gap-1">
                 {quick.map((d) => (
-                  <button key={d} type="button" aria-pressed={toDate === d} onClick={() => { setToDate(d); setAck(false); }} className={cx('num h-11 rounded-lg border px-2 text-xs', toDate === d ? 'border-p15 bg-p15/15 font-bold' : 'border-rail text-dust')}>{fmtDateKo(d)}</button>
+                  <button key={d} type="button" aria-pressed={toDate === d} onClick={() => { setToDate(d); setAck(false); }} className={cx('num h-11 rounded-lg border px-2 text-[13px]', toDate === d ? 'border-p15 bg-p15/15 font-bold' : 'border-rail text-dust')}>{fmtDateKo(d)}</button>
                 ))}
               </div>
               <input className="field mt-2" type="date" value={toDate} onChange={(e) => { if (e.target.value) { setToDate(e.target.value); setAck(false); } }} aria-label="날짜 직접 선택" />
             </fieldset>
           )}
-          <label className="block"><span className="mb-1 block text-xs font-bold text-dust">사유</span>
+          <label className="block"><span className="mb-1 block text-[13px] font-bold text-dust">사유</span>
             <select className="field" value={reason} onChange={(e) => setReason(e.target.value as ChangeReason)}>{REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           </label>
           <input className="field" placeholder="메모(선택)" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -102,7 +102,7 @@ const ChangeFlow = ({ db, date, onClose }: { db: Db; date: ISODate; onClose: () 
           {preview?.ok && (
             <div className="rounded-xl bg-deck p-3">
               <div className="text-sm font-bold">미리보기: {preview.summary}</div>
-              <div className="num mt-1 text-xs text-dust">이동 {preview.counts.moved}, 면제 {preview.counts.excused}, 삭제 {preview.counts.removed}세트. 원본 계획과 달성률 분모는 그대로 보존됩니다{preview.counts.excused + preview.counts.removed > 0 ? '(조정 계획 이행률의 분모만 줄어듭니다)' : ''}.</div>
+              <div className="num mt-1 text-[13px] text-dust">이동 {preview.counts.moved}, 면제 {preview.counts.excused}, 삭제 {preview.counts.removed}세트. 원본 계획과 달성률 분모는 그대로 보존됩니다{preview.counts.excused + preview.counts.removed > 0 ? '(조정 계획 이행률의 분모만 줄어듭니다)' : ''}.</div>
               {preview.affected.map((a) => (
                 <div key={a.date} className="mt-3 border-t border-rail pt-2">
                   <div className="mb-1 text-sm font-bold">{fmtDateKo(a.date)}</div>
@@ -112,7 +112,7 @@ const ChangeFlow = ({ db, date, onClose }: { db: Db; date: ISODate; onClose: () 
               {(() => {
                 const lost = muscleDelta(db, preview.setPatches.filter((p) => p.after.status === 'excused' || p.after.status === 'removed').map((p) => p.id));
                 return lost.length > 0 && (
-                  <div className="num mt-3 border-t border-rail pt-2 text-xs">
+                  <div className="num mt-3 border-t border-rail pt-2 text-[13px]">
                     <div className="mb-1 font-bold text-dust">이번 주 근육군별 예정 세트 변화(가중)</div>
                     {lost.map((m) => `${Object.fromEntries(MUSCLES)[m.muscle] ?? m.muscle} −${m.total}`).join(', ')}
                   </div>
@@ -130,7 +130,7 @@ const ChangeFlow = ({ db, date, onClose }: { db: Db; date: ISODate; onClose: () 
                   <input type="checkbox" className="h-5 w-5 accent-[var(--color-p25)]" checked={ack} onChange={(e) => setAck(e.target.checked)} />경고를 확인했고 이대로 진행합니다
                 </label>
               )}
-              <p className="mt-2 text-xs text-dust">경고는 규칙 기반 검토 신호이며 안전을 보증하지 않습니다. 통증·피로가 있으면 실제 컨디션을 우선하세요.</p>
+              <p className="mt-2 text-[13px] text-dust">경고는 규칙 기반 검토 신호이며 안전을 보증하지 않습니다. 통증·피로가 있으면 실제 컨디션을 우선하세요.</p>
             </div>
           )}
         </div>
@@ -187,14 +187,14 @@ export const CalendarScreen = ({ go }: { go: (tab: string, date?: ISODate) => vo
             return (
               <li key={d}>
                 <button type="button" onClick={() => setSel(d)} className={cx('flex w-full items-center gap-2.5 rounded-xl bg-steel px-2.5 py-2 text-left', d === today && 'ring-1 ring-p15')}>
-                  <div className="num w-9 shrink-0 text-center leading-tight"><div className="text-[11px] text-dust">{WEEKDAY_KO[weekdayOf(d)]}</div><div className="num-d text-[20px] leading-none">{Number(d.slice(8))}</div></div>
+                  <div className="num w-9 shrink-0 text-center leading-tight"><div className="text-[12px] text-dust">{WEEKDAY_KO[weekdayOf(d)]}</div><div className="num-d text-[20px] leading-none">{Number(d.slice(8))}</div></div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap gap-1">
                       {ids.map((id) => <Badge key={id} tone={tone(statuses.get(id) ?? 'planned')}>{db.workouts[id]?.track === 'arm' ? 'ARM ' : ''}{db.workouts[id]?.originalDate !== d ? `${fmtDateKo(db.workouts[id].originalDate)}분 ` : ''}{STATUS_LABEL[statuses.get(id) ?? 'planned']}</Badge>)}
-                      {ids.length === 0 && <span className="text-xs text-dust">휴식</span>}
+                      {ids.length === 0 && <span className="text-[13px] text-dust">휴식</span>}
                       {sum.excused > 0 && <Badge tone="warn">면제 {sum.excused}세트</Badge>}
                     </div>
-                    {names.length > 0 && <div className="mt-1 truncate text-xs text-dust">{names.join(', ')}</div>}
+                    {names.length > 0 && <div className="mt-1 truncate text-[13px] text-dust">{names.join(', ')}</div>}
                   </div>
                   {sum.total > 0 && <div className={cx('num-d shrink-0 text-[16px]', sum.done === sum.total ? 'text-p10' : 'text-dust')}>{sum.done}/{sum.total}</div>}
                 </button>
@@ -204,7 +204,7 @@ export const CalendarScreen = ({ go }: { go: (tab: string, date?: ISODate) => vo
         </ul>
       ) : (
         <div className="mt-2">
-          <div className="grid grid-cols-7 text-center text-xs text-dust">{WEEKDAY_KO.slice(1).map((w) => <div key={w} className="py-1">{w}</div>)}</div>
+          <div className="grid grid-cols-7 text-center text-[13px] text-dust">{WEEKDAY_KO.slice(1).map((w) => <div key={w} className="py-1">{w}</div>)}</div>
           <div className="grid grid-cols-7 gap-1">
             {dates.map((d) => {
               const { sum, ids } = dayStatuses(d);
@@ -229,7 +229,7 @@ export const CalendarScreen = ({ go }: { go: (tab: string, date?: ISODate) => vo
         <ul className="divide-y divide-rail rounded-xl bg-steel px-3">
           {changes.map((c) => (
             <li key={c.id} className="flex min-h-[52px] items-center justify-between gap-2 py-1.5 text-sm">
-              <div className="min-w-0"><div className={cx(c.undoneAt && 'text-dust line-through')}>{c.summary}</div><div className="num text-xs text-dust">{fmtDateKo(c.createdAt.slice(0, 10))}, {REASONS.find((r) => r[0] === c.reason)?.[1]}{c.note ? `, ${c.note}` : ''}</div></div>
+              <div className="min-w-0"><div className={cx(c.undoneAt && 'text-dust line-through')}>{c.summary}</div><div className="num text-[13px] text-dust">{fmtDateKo(c.createdAt.slice(0, 10))}, {REASONS.find((r) => r[0] === c.reason)?.[1]}{c.note ? `, ${c.note}` : ''}</div></div>
               {c.undoneAt ? <Badge>취소됨</Badge> : c.type !== 'arm_assign' && (
                 <Btn onClick={async () => { const r = await run<number>((d, ctx) => { const u = undoChange(d, c.id, ctx); return { patch: u.patch, result: u.keptCount }; }); if (r.ok) toast(r.result ? `취소했습니다. 이미 기록한 ${r.result}세트는 그대로 두었습니다` : '변경을 취소했습니다'); }}>취소</Btn>
               )}

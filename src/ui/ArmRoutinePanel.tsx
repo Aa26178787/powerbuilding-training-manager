@@ -23,7 +23,7 @@ export const ArmRoutinePanel = ({ db, today }: { db: Db; today: ISODate }) => {
         <p className="text-sm">
           {!r.active ? '꺼져 있습니다.' : today < r.start ? `${fmtDateKo(r.start)}부터 시작합니다. 첫 주는 시작 중량을 찾는 보정 주입니다.` : `${cycle}번째 파동 ${WAVE_LABEL[wave - 1]}`}
         </p>
-        <p className="mt-1 text-xs leading-[1.5] text-dust">파워빌딩 뒤에 합니다. 주종목은 3주마다 반복을 줄이며 중량을 올리고(팔별 추정 1RM × %), 4주차에 새 1RM으로 다시 시작합니다. ARM SYSTEM 자료와 기록은 그대로 남아 있습니다.</p>
+        <p className="mt-1 text-[13px] leading-[1.5] text-dust">파워빌딩 뒤에 합니다. 주종목은 3주마다 반복을 줄이며 중량을 올리고(팔별 추정 1RM × %), 4주차에 새 1RM으로 다시 시작합니다. ARM SYSTEM 자료와 기록은 그대로 남아 있습니다.</p>
         {r.active && (
           <div className="mt-3 space-y-2.5">
             {[1, 2, 3, 4, 5].map((wd) => (
@@ -33,7 +33,7 @@ export const ArmRoutinePanel = ({ db, today }: { db: Db; today: ISODate }) => {
                   {ARM_ROUTINE_ITEMS.filter((i) => i.weekday === wd).map((i) => (
                     <li key={i.key} className="leading-[1.4]">
                       <span>{db.exercises[i.exerciseId]?.name ?? i.exerciseId}</span>
-                      <span className="num block text-[12px] text-dust">{prescriptionText(i, wave)} · {i.rom}{i.execution.length ? `, ${i.execution.join(', ')}` : ''}</span>
+                      <span className="num block text-[13px] text-dust">{prescriptionText(i, wave)} · {i.rom}{i.execution.length ? `, ${i.execution.join(', ')}` : ''}</span>
                     </li>
                   ))}
                 </ul>

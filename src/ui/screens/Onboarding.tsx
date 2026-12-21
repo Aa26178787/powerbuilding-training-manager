@@ -28,11 +28,11 @@ export const Onboarding = () => {
       <div className="mt-4 grid grid-cols-2 gap-2">
         {options.map(([l, d]) => (
           <button key={d} type="button" aria-pressed={start === d} onClick={() => setStart(d)} className={cx('tap rounded-xl border p-3 text-left', start === d ? 'border-p15 bg-p15/15' : 'border-rail')}>
-            <div className="text-sm font-bold">{l}</div><div className="num text-xs text-dust">{fmtDateKo(d)} 시작</div>
+            <div className="text-sm font-bold">{l}</div><div className="num text-[13px] text-dust">{fmtDateKo(d)} 시작</div>
           </button>
         ))}
       </div>
-      <label className="mt-3 block text-xs text-dust">날짜 직접 선택
+      <label className="mt-3 block text-[13px] text-dust">날짜 직접 선택
         <input className="field num mt-1" type="date" value={start} onChange={(e) => { if (isISODate(e.target.value)) setStart(e.target.value); }} />
       </label>
 
@@ -44,15 +44,15 @@ export const Onboarding = () => {
           {(['kg', 'lb'] as const).map((u) => <button key={u} type="button" role="radio" aria-checked={db.settings.unit === u} onClick={() => void run(() => ({ settings: { unit: u } }))} className={cx('press h-11 w-16 rounded-lg border font-bold', db.settings.unit === u ? 'border-p15 bg-p15/15' : 'border-rail text-dust')}>{u}</button>)}
         </span>
       </div>
-      <label className="mt-3 block text-xs text-dust">현재 체중({U()}). 딥스와 풀업 중량 계산에 씁니다
+      <label className="mt-3 block text-[13px] text-dust">현재 체중({U()}). 딥스와 풀업 중량 계산에 씁니다
         <input className="field num mt-1" type="number" inputMode="decimal" placeholder={db.settings.unit === 'lb' ? '예: 145' : '예: 66.0'} value={bw} onChange={(e) => setBw(e.target.value)} />
       </label>
-      <div className="mt-3 text-xs text-dust">최근 기록(중량, 반복, RPE). 칸을 벗어나면 저장됩니다</div>
+      <div className="mt-3 text-[13px] text-dust">최근 기록(중량, 반복, RPE). 칸을 벗어나면 저장됩니다</div>
       <div className="divide-y divide-rail rounded-xl bg-steel px-3">
         {SEED_EXERCISES.map((id) => <SeedEditor key={id} db={db} exerciseId={id} compact />)}
       </div>
       <Btn kind="primary" className="mt-6 h-14 w-full text-base" onClick={begin}>{fmtDateKo(start)}부터 시작</Btn>
-      <p className="mt-3 text-xs text-dust">모든 기록은 이 기기의 브라우저에만 저장됩니다. ARM SYSTEM 데이터는 시작한 뒤 ARM 탭에서 파일을 직접 가져옵니다.</p>
+      <p className="mt-3 text-[13px] text-dust">모든 기록은 이 기기의 브라우저에만 저장됩니다. ARM SYSTEM 데이터는 시작한 뒤 ARM 탭에서 파일을 직접 가져옵니다.</p>
     </div>
   );
 };

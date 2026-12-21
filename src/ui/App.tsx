@@ -123,7 +123,7 @@ export const App = () => {
         <span>{!online ? '오프라인. 기록은 이 기기에 저장됩니다' : ''}</span>
         <span className={cx(save === 'error' && 'font-bold text-p25')}>{save === 'saving' ? '저장 중…' : save === 'saved' ? '이 기기에 저장됨' : save === 'error' ? '저장 실패 — 다시 시도하세요' : ''}</span>
       </div>
-      {import.meta.env.VITE_PREVIEW && <div className="mx-4 mt-1 rounded-lg border border-p20/60 px-3 py-2 text-xs">미리보기 화면입니다. 기록은 이 브라우저에만 임시로 남고, 설치·오프라인·백업 파일 저장은 실제 배포본에서 동작합니다.</div>}
+      {import.meta.env.VITE_PREVIEW && <div className="mx-4 mt-1 rounded-lg border border-p20/60 px-3 py-2 text-[13px]">미리보기 화면입니다. 기록은 이 브라우저에만 임시로 남고, 설치·오프라인·백업 파일 저장은 실제 배포본에서 동작합니다.</div>}
       {memoryOnly && <div className="mx-4 mt-1 rounded-lg border border-p25/60 px-3 py-2 text-sm">이 환경에서는 저장소를 쓸 수 없어 기록이 저장되지 않습니다. 새로고침하면 사라집니다.</div>}
       {updateReady && (
         <div className="mx-3 mt-1 flex items-center justify-between gap-2 rounded-lg bg-deck px-3 py-1 text-[13px]">
@@ -150,7 +150,7 @@ export const App = () => {
               {MORE.map(([t, l, sub, Icon]) => (
                 <button key={t} type="button" className="press flex min-h-[56px] w-full items-center gap-3 px-3 text-left" onClick={() => go(t)}>
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-deck text-dust"><Icon size={18} /></span>
-                  <span className="min-w-0 flex-1"><span className="block text-[15px] font-semibold">{l}</span><span className="block truncate text-xs text-dust">{sub}</span></span>
+                  <span className="min-w-0 flex-1"><span className="block text-[15px] font-semibold">{l}</span><span className="block truncate text-[13px] text-dust">{sub}</span></span>
                   <ChevronRight size={18} className="text-knurl" aria-hidden />
                 </button>
               ))}
@@ -181,7 +181,7 @@ export const App = () => {
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-rail bg-iron/95 backdrop-blur" aria-label="주요 메뉴" style={{ paddingBottom: 'env(safe-area-inset-bottom)', viewTransitionName: 'nav' }}>
         <div className="mx-auto grid max-w-[520px] grid-cols-5">
           {NAV.map(([t, l, Icon]) => (
-            <button key={t} type="button" aria-current={active === t ? 'page' : undefined} onClick={() => go(t)} className={cx('press relative flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-bold', active === t ? 'text-chalk' : 'text-dust')}>
+            <button key={t} type="button" aria-current={active === t ? 'page' : undefined} onClick={() => go(t)} className={cx('press relative flex h-14 flex-col items-center justify-center gap-0.5 text-[12px] font-bold', active === t ? 'text-chalk' : 'text-dust')}>
               <Icon size={21} strokeWidth={active === t ? 2.4 : 1.9} className={active === t ? 'text-p15' : ''} aria-hidden />
               {l}
             </button>

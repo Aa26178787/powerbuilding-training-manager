@@ -48,7 +48,7 @@ export const Chip = ({ className, ...p }: React.ButtonHTMLAttributes<HTMLButtonE
 /** 상태 표시: 색만으로 구분하지 않도록 항상 글자를 함께 쓴다 */
 export const Badge = ({ tone = 'mute', children }: { tone?: 'mute' | 'ok' | 'warn' | 'bad' | 'info'; children: ReactNode }) => (
   <span className={cx(
-    'inline-flex shrink-0 items-center self-start rounded-md px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap',
+    'inline-flex shrink-0 items-center self-start rounded-md px-1.5 py-0.5 text-[13px] font-semibold whitespace-nowrap',
     tone === 'mute' && 'bg-deck text-dust', tone === 'ok' && 'bg-p10/20 text-p10', tone === 'warn' && 'bg-p15/20 text-p15',
     tone === 'bad' && 'bg-p25/20 text-p25', tone === 'info' && 'border border-rail text-dust',
   )}>{children}</span>
@@ -83,7 +83,7 @@ export const PlateGauge = ({ pct, label, sub, secondaryPct, size = 200 }: { pct:
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
         <div className="num-d leading-none" style={{ fontSize: size * 0.26, fontWeight: 700 }}>{pct === null ? '—' : pct}<span style={{ fontSize: size * 0.12 }}>{pct === null ? '' : '%'}</span></div>
-        <div className="num mt-0.5 text-[11px] text-dust">{sub}</div>
+        <div className="num mt-0.5 text-[12px] text-dust">{sub}</div>
       </div>
     </div>
   );
@@ -167,7 +167,7 @@ export const Stepper = ({ label, value, onChange, steps, min = 0, unit, decimal 
   };
   return (
     <label className="block">
-      <span className="mb-0.5 block text-[11px] text-dust">{label}{unit ? ` (${unit})` : ''}</span>
+      <span className="mb-0.5 block text-[12px] text-dust">{label}{unit ? ` (${unit})` : ''}</span>
       <div className="flex items-stretch gap-1">
         {steps.slice().reverse().map((s) => (
           <button key={`m${s}`} type="button" disabled={disabled} onClick={() => bump(-s)} className="num min-h-[42px] min-w-[40px] rounded-lg border border-rail px-1 text-[13px] text-dust" aria-label={`${label} ${s} 줄이기`}>−{s}</button>
@@ -188,7 +188,7 @@ const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 /** RPE 선택(0.5 단위). 상한을 넘는 값은 글자로도 표시한다 */
 export const RpePicker = ({ value, onChange, cap, disabled }: { value: number | null; onChange: (v: number | null) => void; cap?: number; disabled?: boolean }) => (
   <div>
-    <div className="mb-0.5 flex items-baseline justify-between text-[11px] text-dust">
+    <div className="mb-0.5 flex items-baseline justify-between text-[12px] text-dust">
       <span>실제 RPE</span>
       {value !== null && cap !== undefined && value > cap && <span className="font-semibold text-p25">상한 @{cap} 초과</span>}
     </div>
@@ -223,10 +223,10 @@ export const LB_PLATE_AS_KG: Record<string, string> = { 55: '25', 45: '20', 35: 
 export const plateKey = (p: number, unit: 'kg' | 'lb' = 'kg'): string => (unit === 'lb' ? LB_PLATE_AS_KG[String(p)] ?? String(p) : String(p));
 /** 한쪽 원판 구성. 색은 경기용 원판 색, 숫자를 함께 표기 */
 export const PlateChips = ({ perSide, remainder, unit = 'kg' }: { perSide: number[]; remainder: number; unit?: 'kg' | 'lb' }) => (
-  <div className="flex min-w-0 flex-wrap items-center gap-1 text-xs text-dust" aria-label={`한쪽 원판 ${perSide.join(', ') || '없음'}`}>
+  <div className="flex min-w-0 flex-wrap items-center gap-1 text-[13px] text-dust" aria-label={`한쪽 원판 ${perSide.join(', ') || '없음'}`}>
     {perSide.length === 0 && <span>빈 바</span>}
     {perSide.map((p, i) => (
-      <span key={i} className="num rounded px-1 py-0.5 text-[11px] font-bold" style={{ background: PLATE_COLOR[plateKey(p, unit)] ?? '#6b7280', color: ['5', '15'].includes(plateKey(p, unit)) ? '#141518' : '#fff', border: '1px solid rgba(255,255,255,.18)' }}>{p}</span>
+      <span key={i} className="num rounded px-1 py-0.5 text-[12px] font-bold" style={{ background: PLATE_COLOR[plateKey(p, unit)] ?? '#6b7280', color: ['5', '15'].includes(plateKey(p, unit)) ? '#141518' : '#fff', border: '1px solid rgba(255,255,255,.18)' }}>{p}</span>
     ))}
     {remainder > 0 && <span className="text-p25">보유 원판으로 {remainder}{unit} 부족</span>}
   </div>

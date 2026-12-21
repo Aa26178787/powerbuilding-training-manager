@@ -36,7 +36,7 @@ export const SeedEditor = ({ db, exerciseId, compact }: { db: Db; exerciseId: st
       <div className="mb-1 text-sm font-semibold">{ex.name}{ex.loadMode === 'bodyweight_plus' ? <span className="font-normal text-dust"> 추가 중량</span> : null}</div>
       <div className="flex items-end gap-1.5">
         {([['w', U()], ['r', '회'], ['p', 'RPE']] as const).map(([k, l]) => (
-          <label key={k} className="flex-1 text-[11px] text-dust">{l}<input className="field num mt-0.5 px-1 text-center" type="number" inputMode="decimal" step="any" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} onBlur={() => { if (compact && dirty && (v.w === '' || (v.r && v.p))) void save(); }} /></label>
+          <label key={k} className="flex-1 text-[12px] text-dust">{l}<input className="field num mt-0.5 px-1 text-center" type="number" inputMode="decimal" step="any" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} onBlur={() => { if (compact && dirty && (v.w === '' || (v.r && v.p))) void save(); }} /></label>
         ))}
         {!compact && <Btn disabled={!dirty || (v.w !== '' && (!v.r || !v.p))} onClick={save}>저장</Btn>}
       </div>
@@ -69,9 +69,9 @@ const PlateStockEditor = ({ db }: { db: Db }) => {
     <div className="py-2">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-sm">보유 원판</span>
-        <span className="num text-xs text-dust">바벨 최소 증량 {minBarbellStep(plates, lb ? s.plateStockLb : s.plateStock)}{u}</span>
+        <span className="num text-[13px] text-dust">바벨 최소 증량 {minBarbellStep(plates, lb ? s.plateStockLb : s.plateStock)}{u}</span>
       </div>
-      <p className="mt-1 text-xs leading-[1.5] text-dust">쌍 수는 양쪽에 한 장씩 끼울 수 있는 수입니다. 비워 두면 제한 없이, 0이면 쓰지 않습니다. 계산은 가진 수량 안에서 목표에 가장 가까운 조합을 찾고, 큰 원판을 안쪽에 끼웁니다.</p>
+      <p className="mt-1 text-[13px] leading-[1.5] text-dust">쌍 수는 양쪽에 한 장씩 끼울 수 있는 수입니다. 비워 두면 제한 없이, 0이면 쓰지 않습니다. 계산은 가진 수량 안에서 목표에 가장 가까운 조합을 찾고, 큰 원판을 안쪽에 끼웁니다.</p>
       <ul className="mt-2 divide-y divide-rail/70">
         {stock.map((p, i) => (
           <li key={p.kg} className="flex min-h-[48px] items-center gap-3">
@@ -82,7 +82,7 @@ const PlateStockEditor = ({ db }: { db: Db }) => {
               <input className="field num h-11 w-16 text-center" type="number" inputMode="numeric" min={0} max={20} aria-label={`${p.kg}${u} 보유 쌍 수`} placeholder="제한 없음"
                 value={p.pairs ?? ''} onChange={(e) => { const v = e.target.value; if (v === '') { setPairs(i, null); return; } const n = Math.floor(Number(v)); if (n >= 0 && n <= 20) setPairs(i, n); }} />
               <button type="button" className="press flex h-11 w-11 items-center justify-center rounded-lg bg-deck disabled:opacity-40" aria-label={`${p.kg}${u} 한 쌍 더하기`} disabled={p.pairs !== null && p.pairs >= 20} onClick={() => setPairs(i, (p.pairs ?? 0) + 1)}><Plus size={16} aria-hidden /></button>
-              <span className="w-4 text-xs text-dust">쌍</span>
+              <span className="w-4 text-[13px] text-dust">쌍</span>
               <button type="button" className="press flex h-11 w-11 items-center justify-center rounded-lg text-dust" aria-label={`${p.kg}${u} 원판 목록에서 지우기`} onClick={() => save(stock.filter((_, j) => j !== i))}><X size={16} aria-hidden /></button>
             </span>
           </li>
@@ -119,7 +119,7 @@ const FontStatus = () => {
     return () => { live = false; };
   }, []);
   return (
-    <details className="mt-3 text-[12px] text-dust">
+    <details className="mt-3 text-[13px] text-dust">
       <summary className="press hit mx-auto flex h-9 w-fit cursor-pointer list-none items-center rounded-lg bg-deck px-3 font-semibold text-chalk/85 [&::-webkit-details-marker]:hidden">서체 상태 보기</summary>
       <ul className="num mt-2 space-y-0.5 text-center">{(rows ?? ['확인 중']).map((r) => <li key={r}>{r}</li>)}</ul>
     </details>
@@ -182,7 +182,7 @@ export const SettingsScreen = () => {
         <Row label="홈 화면 설치">
           {installed || isStandalone() ? <Badge tone="ok">설치됨</Badge>
             : canInstall ? <Btn kind="primary" onClick={async () => { if (await promptInstall()) { toast('홈 화면에 설치했습니다'); void requestPersist(); } }}>설치</Btn>
-            : <span className="text-xs text-dust">Chrome 메뉴(⋮)에서 홈 화면에 추가를 누르세요</span>}
+            : <span className="text-[13px] text-dust">Chrome 메뉴(⋮)에서 홈 화면에 추가를 누르세요</span>}
         </Row>
         <Row label="세션 중 화면 켜 두기">
           <label className="-mr-2 flex h-11 w-11 items-center justify-center"><input type="checkbox" className="h-6 w-6 accent-[var(--color-p15)]" aria-label="세션 중 화면 켜 두기" checked={s.keepAwake} onChange={(e) => void run(() => ({ settings: { keepAwake: e.target.checked } }))} /></label>
@@ -193,7 +193,7 @@ export const SettingsScreen = () => {
         <Row label="세트 완료 진동">
           <label className="-mr-2 flex h-11 w-11 items-center justify-center"><input type="checkbox" className="h-6 w-6 accent-[var(--color-p15)]" aria-label="세트 완료 진동" checked={s.haptics} onChange={(e) => void run(() => ({ settings: { haptics: e.target.checked } }))} /></label>
         </Row>
-        <p className="pb-2 text-xs text-dust">설치하면 주소창 없이 열리고, 브라우저가 기록을 지울 가능성이 줄어듭니다. 그래도 백업 파일은 주기적으로 내보내세요.</p>
+        <p className="pb-2 text-[13px] text-dust">설치하면 주소창 없이 열리고, 브라우저가 기록을 지울 가능성이 줄어듭니다. 그래도 백업 파일은 주기적으로 내보내세요.</p>
       </div>
 
       <SectionTitle>백업·복원</SectionTitle>
@@ -202,10 +202,10 @@ export const SettingsScreen = () => {
         <Row label="브라우저 영구 저장">
           {persisted === true ? <Badge tone="ok">허용됨</Badge> : persisted === false ? <span className="flex items-center gap-2"><Badge tone="warn">허용 안 됨</Badge><Btn onClick={async () => toast((await requestPersist()) ? '영구 저장이 허용되었습니다' : '브라우저가 허용하지 않았습니다. 홈 화면에 앱을 추가하고 정기적으로 백업하세요')}>요청</Btn></span> : <Badge>이 브라우저는 지원하지 않음</Badge>}
         </Row>
-        <p className="text-xs text-dust">기록은 이 기기의 브라우저에만 저장됩니다. 브라우저 데이터를 지우거나 오래 쓰지 않으면 사라질 수 있으니(특히 홈 화면에 추가하지 않은 iOS Safari) 백업 파일을 주기적으로 내보내세요.</p>
+        <p className="text-[13px] text-dust">기록은 이 기기의 브라우저에만 저장됩니다. 브라우저 데이터를 지우거나 오래 쓰지 않으면 사라질 수 있으니(특히 홈 화면에 추가하지 않은 iOS Safari) 백업 파일을 주기적으로 내보내세요.</p>
         <label className="mt-3 flex min-h-[44px] cursor-pointer items-center gap-3 text-sm">
           <input type="checkbox" className="h-5 w-5 accent-[var(--color-p15)]" checked={includeArm} disabled={!db.arm} onChange={(e) => setIncludeArm(e.target.checked)} />
-          ARM 처방 라이브러리 포함 <span className="text-xs text-dust">(저작권 자료라 개인 보관용)</span>
+          ARM 처방 라이브러리 포함 <span className="text-[13px] text-dust">(저작권 자료라 개인 보관용)</span>
         </label>
         <Btn kind="primary" className="w-full" onClick={exportNow}>백업 파일 내보내기</Btn>
         <Btn className="mt-2 w-full" onClick={async () => {
@@ -242,7 +242,7 @@ export const SettingsScreen = () => {
         <Row label="무게 단위">
           <select className="field w-28" value={s.unit} aria-label="무게 단위" onChange={(e) => void run(() => ({ settings: { unit: e.target.value as 'kg' | 'lb' } }))}><option value="kg">kg</option><option value="lb">lb</option></select>
         </Row>
-        {s.unit === 'lb' && <p className="-mt-1 pb-1 text-xs leading-[1.5] text-dust">기록은 kg로 저장하고 화면·입력·추천 반올림·원판 계산은 lb로 합니다. 언제든 다시 kg로 바꿀 수 있습니다.</p>}
+        {s.unit === 'lb' && <p className="-mt-1 pb-1 text-[13px] leading-[1.5] text-dust">기록은 kg로 저장하고 화면·입력·추천 반올림·원판 계산은 lb로 합니다. 언제든 다시 kg로 바꿀 수 있습니다.</p>}
         <Row label="바 무게">
           {s.unit === 'lb'
             ? <select className="field num w-24" value={s.barWeightLb ?? DEFAULT_BAR_LB} onChange={(e) => void run(() => ({ settings: { barWeightLb: Number(e.target.value) } }))}>{[45, 35, 33, 25].map((n) => <option key={n} value={n}>{n}lb</option>)}</select>
@@ -255,13 +255,13 @@ export const SettingsScreen = () => {
         <Row label="시간대">{s.timezone}</Row>
       </div>
 
-      <SectionTitle>기준 기록</SectionTitle><p className="-mt-1 pb-2 text-xs text-dust">첫 중량 추천에 씁니다.</p>
+      <SectionTitle>기준 기록</SectionTitle><p className="-mt-1 pb-2 text-[13px] text-dust">첫 중량 추천에 씁니다.</p>
       <div className="divide-y divide-rail rounded-xl bg-steel px-3">
         {SEED_EXERCISES.map((id) => <SeedEditor key={id} db={db} exerciseId={id} />)}
       </div>
-      <p className="mt-1 text-xs text-dust">최근에 한 세트 하나(중량·반복·RPE)를 넣으면 보수적 e1RM으로 첫 Top Set을 제안합니다. 비워 두면 첫 세션에서 직접 입력합니다.</p>
+      <p className="mt-1 text-[13px] text-dust">최근에 한 세트 하나(중량·반복·RPE)를 넣으면 보수적 e1RM으로 첫 Top Set을 제안합니다. 비워 두면 첫 세션에서 직접 입력합니다.</p>
 
-      <SectionTitle>중량 반올림</SectionTitle><p className="-mt-1 pb-2 text-xs text-dust">계산은 끝까지 소수로 하고 마지막에 한 번만 반올림합니다.</p>
+      <SectionTitle>중량 반올림</SectionTitle><p className="-mt-1 pb-2 text-[13px] text-dust">계산은 끝까지 소수로 하고 마지막에 한 번만 반올림합니다.</p>
       <div className="divide-y divide-rail rounded-xl bg-steel px-3">
         {(Object.keys(DEFAULT_ROUNDING_POLICY) as RoundKind[]).map((k) => (
           <Row key={k} label={ROUND_KIND_KO[k]}>
@@ -277,7 +277,7 @@ export const SettingsScreen = () => {
         </Row>
       </div>
 
-      <SectionTitle>운동별 단위·기록 방식</SectionTitle><p className="-mt-1 pb-2 text-xs text-dust">증량은 다음 세션에 올리는 폭, 중량 단위는 실제로 맞출 수 있는 가장 작은 차이입니다. 기록 방식을 바꿔도 지난 기록과 진행 상태는 그대로이며 다음 판정부터 적용됩니다. 세트·반복·목표 RPE·상한은 프로그램 화면에서 바꿉니다.</p>
+      <SectionTitle>운동별 단위·기록 방식</SectionTitle><p className="-mt-1 pb-2 text-[13px] text-dust">증량은 다음 세션에 올리는 폭, 중량 단위는 실제로 맞출 수 있는 가장 작은 차이입니다. 기록 방식을 바꿔도 지난 기록과 진행 상태는 그대로이며 다음 판정부터 적용됩니다. 세트·반복·목표 RPE·상한은 프로그램 화면에서 바꿉니다.</p>
       <div className="divide-y divide-rail rounded-xl bg-steel px-3">
         {Object.values(db.exercises).filter((e) => e.role !== 'arm').map((e) => (
           <div key={e.id} className="py-2 text-sm">
@@ -322,7 +322,7 @@ export const SettingsScreen = () => {
       <SectionTitle>프로그램 시작일</SectionTitle>
       <div className="rounded-xl bg-steel p-3 text-sm">
         <div>현재: <b className="num">{s.programStart ? `${s.programStart} ${fmtDateKo(s.programStart)}` : '미설정'}</b></div>
-        {hasPbRecords ? <p className="mt-1 text-xs text-dust">기록이 있어서 시작일을 바꿀 수 없습니다.</p> : (
+        {hasPbRecords ? <p className="mt-1 text-[13px] text-dust">기록이 있어서 시작일을 바꿀 수 없습니다.</p> : (
           <div className="mt-2 flex gap-1.5"><input className="field num flex-1" type="date" value={start} onChange={(e) => setStart(e.target.value)} /><Btn disabled={!isISODate(start)} onClick={changeStart}>변경</Btn></div>
         )}
       </div>
@@ -335,7 +335,7 @@ export const SettingsScreen = () => {
         <Row label="백업 알림 주기">
           <select className="field num w-24" value={s.backupReminderDays} onChange={(e) => void run(() => ({ settings: { backupReminderDays: Number(e.target.value) } }))}>{[3, 7, 14, 30].map((n) => <option key={n} value={n}>{n}일</option>)}</select>
         </Row>
-        <p className="pb-2 text-xs text-dust">개인 보정계수와 학습 설정은 더보기의 모델 실험실에서 봅니다.</p>
+        <p className="pb-2 text-[13px] text-dust">개인 보정계수와 학습 설정은 더보기의 모델 실험실에서 봅니다.</p>
       </div>
 
       <ProgramOptions db={db} />
@@ -344,7 +344,7 @@ export const SettingsScreen = () => {
 
       <SectionTitle>초기화</SectionTitle>
       <Btn kind="danger" className="w-full" onClick={async () => { if (await ask('이 기기의 모든 기록·계획·ARM 데이터를 지웁니다. 되돌릴 수 없습니다. 먼저 백업했는지 확인하세요.', '모두 지우기')) void wipeAll(); }}>모든 데이터 지우기</Btn>
-      <p className="mt-6 text-center text-xs text-dust">Powerbuilding Training Manager<br />빌드 {__BUILD_ID__}. 외부 분석·추적 스크립트를 쓰지 않습니다.</p>
+      <p className="mt-6 text-center text-[13px] text-dust">Powerbuilding Training Manager<br />빌드 {__BUILD_ID__}. 외부 분석·추적 스크립트를 쓰지 않습니다.</p>
       <FontStatus />
     </div>
   );
@@ -366,7 +366,7 @@ const BackoffPolicyEditor = ({ db }: { db: Db }) => {
         <Row label="RTS + 비율 상한 정책">
           <select className="field w-28" value={bp.enabled ? 'on' : 'off'} aria-label="Backoff 정책" onChange={(e) => upd({ enabled: e.target.value === 'on' })}><option value="on">켜기</option><option value="off">끄기(예전 @7)</option></select>
         </Row>
-        <p className="pb-2 text-xs leading-[1.5] text-dust">첫 Backoff를 @{TARGET_LABEL}로 잡고, RTS 계산값과 Top Set 대비 상한 중 낮은 값을 내림합니다. 이미 첫 Backoff를 기록한 세션은 당시 규칙을 유지합니다.</p>
+        <p className="pb-2 text-[13px] leading-[1.5] text-dust">첫 Backoff를 @{TARGET_LABEL}로 잡고, RTS 계산값과 Top Set 대비 상한 중 낮은 값을 내림합니다. 이미 첫 Backoff를 기록한 세션은 당시 규칙을 유지합니다.</p>
         <Row label="계산용 목표 RPE">
           <select className="field num w-24" value={bp.targetRpe} aria-label="Backoff 계산 목표 RPE" onChange={(e) => upd({ targetRpe: Number(e.target.value) })}>{[6, 6.25, 6.5].map((n) => <option key={n} value={n}>@{n}</option>)}</select>
         </Row>
@@ -380,7 +380,7 @@ const BackoffPolicyEditor = ({ db }: { db: Db }) => {
             </span>
           </Row>
         ))}
-        <p className="pb-2 text-xs leading-[1.5] text-dust">B는 Joey식 Top Set × 비율 비교 모델입니다. 처방에는 쓰지 않고 분석에서 예측 오차만 비교합니다.</p>
+        <p className="pb-2 text-[13px] leading-[1.5] text-dust">B는 Joey식 Top Set × 비율 비교 모델입니다. 처방에는 쓰지 않고 분석에서 예측 오차만 비교합니다.</p>
         <Row label="마지막 Backoff 경고">
           <select className="field num w-24" value={bp.fatigue.lastRpeMax} aria-label="마지막 Backoff 경고 RPE" onChange={(e) => upd({ fatigue: { lastRpeMax: Number(e.target.value) } })}>{[7.5, 8, 8.5, 9].map((n) => <option key={n} value={n}>@{n} 초과</option>)}</select>
         </Row>
@@ -390,13 +390,13 @@ const BackoffPolicyEditor = ({ db }: { db: Db }) => {
         <Row label="검토 알림(연속 세션)">
           <select className="field num w-24" value={bp.fatigue.streak} aria-label="연속 Drift 검토 세션 수" onChange={(e) => upd({ fatigue: { streak: Number(e.target.value) } })}>{[2, 3].map((n) => <option key={n} value={n}>{n}회</option>)}</select>
         </Row>
-        <p className="pb-2 text-xs text-dust">경고는 알림만 합니다. 디로드나 세트 삭제를 자동으로 하지 않습니다.</p>
+        <p className="pb-2 text-[13px] text-dust">경고는 알림만 합니다. 디로드나 세트 삭제를 자동으로 하지 않습니다.</p>
       </div>
 
-      <SectionTitle>훈련 적응도</SectionTitle><p className="-mt-1 pb-2 text-xs text-dust">자기평가입니다. 중량 계산에는 곱하지 않고, 분석에서 기록과 맞는지 비교합니다.</p>
+      <SectionTitle>훈련 적응도</SectionTitle><p className="-mt-1 pb-2 text-[13px] text-dust">자기평가입니다. 중량 계산에는 곱하지 않고, 분석에서 기록과 맞는지 비교합니다.</p>
       <div className="rounded-xl bg-steel px-3 py-1">
         {([['volume', 'Volume Tolerance', '같은 중량을 여러 세트 할 때 RPE가 덜 오르는 편'], ['intensity', 'Intensity Tolerance', 'Top Set 뒤에도 Backoff 수행이 잘 유지되는 편'], ['technical', 'Technical Consistency', '무겁거나 후반 세트에도 ROM·기술이 안정적인 편']] as const).map(([k, l, d]) => (
-          <Row key={k} label={<span><span className="block">{l}</span><span className="block text-[11px] text-dust">{d}</span></span>}>
+          <Row key={k} label={<span><span className="block">{l}</span><span className="block text-[12px] text-dust">{d}</span></span>}>
             <select className="field w-28" value={prof[k]} aria-label={l} onChange={(e) => void run(() => ({ settings: { trainingProfile: { ...prof, [k]: e.target.value as ToleranceLevel } } }))}>{LEVELS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
           </Row>
         ))}
@@ -417,8 +417,8 @@ const ProgramOptions = ({ db }: { db: Db }) => {
       <SectionTitle>프로그램</SectionTitle>
       <div className="rounded-xl bg-steel px-3 py-1">
         <Row label="현재 버전">{latest ? `${latest.name} v${latest.version}` : '없음'}</Row>
-        {upd?.status === 'applied' && <p className="pb-2 text-xs text-dust">V1.9.2 적용됨({upd.at.slice(0, 10)}).</p>}
-        <Row label={<span><span className="block">월요일 Comp Bench 기술 연습</span><span className="block text-[11px] text-dust">2×2~3 @5~6, Larsen 앞. 진행 판정 없음, 기본 세트 수에 미포함</span></span>}>
+        {upd?.status === 'applied' && <p className="pb-2 text-[13px] text-dust">V1.9.2 적용됨({upd.at.slice(0, 10)}).</p>}
+        <Row label={<span><span className="block">월요일 Comp Bench 기술 연습</span><span className="block text-[12px] text-dust">2×2~3 @5~6, Larsen 앞. 진행 판정 없음, 기본 세트 수에 미포함</span></span>}>
           <select className="field w-24" value={practice ? 'on' : 'off'} aria-label="Comp Bench 기술 연습" onChange={(e) => void run((d, ctx) => setBenchPractice(d, e.target.value === 'on', ctx)).then((r) => { if (r.ok) toast(e.target.value === 'on' ? '오늘 이후 월요일에 기술 연습을 넣었습니다' : '기술 연습을 뺐습니다'); })}><option value="off">끄기</option><option value="on">켜기</option></select>
         </Row>
       </div>

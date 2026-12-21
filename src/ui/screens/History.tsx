@@ -41,7 +41,7 @@ export const HistoryScreen = () => {
           <ul className="mt-3 divide-y divide-rail rounded-xl bg-steel px-3">
             {hist.map((h) => (
               <li key={`${h.date}${h.exerciseId}`} className="py-2.5">
-                <div className="flex items-baseline justify-between gap-2 text-sm"><span className="font-semibold">{db.exercises[h.exerciseId]?.name ?? h.exerciseId}</span><span className="num text-xs text-dust">{fmtDateKo(h.date)}</span></div>
+                <div className="flex items-baseline justify-between gap-2 text-sm"><span className="font-semibold">{db.exercises[h.exerciseId]?.name ?? h.exerciseId}</span><span className="num text-[13px] text-dust">{fmtDateKo(h.date)}</span></div>
                 <div className="num-d mt-0.5 text-[14px] text-dust">{h.sets.length}세트, {h.sets.map((p) => `${p.weight === null ? '' : `${fmtKg(p.weight, unitOfEx(db.exercises[h.exerciseId], db.settings))}×`}${p.reps ?? `${p.seconds}초`}`).join(' ')}</div>
               </li>
             ))}
@@ -77,7 +77,7 @@ export const HistoryScreen = () => {
           {ex && ex.role !== 'arm' && (
             <div className="mt-3 rounded-xl bg-steel p-3 text-sm">
               <div className="flex items-center justify-between gap-2"><span className="text-dust">다음 세션 추천 중량</span><b className="num">{st?.nextLoad == null ? <span className="font-normal text-dust">아직 없음</span> : fmtW(st.nextLoad, eu)}</b></div>
-              {st?.lastDecision && <div className="mt-1 text-xs text-dust">{localizeKg(st.lastDecision.reason, eu)}{st.failStreak ? ` (연속 미달 ${st.failStreak}회)` : ''}</div>}
+              {st?.lastDecision && <div className="mt-1 text-[13px] text-dust">{localizeKg(st.lastDecision.reason, eu)}{st.failStreak ? ` (연속 미달 ${st.failStreak}회)` : ''}</div>}
               <div className="mt-2 flex gap-2">
                 <input className="field num flex-1" type="number" inputMode="decimal" placeholder={`직접 지정(${U(eu)}), 감량이나 디로드 포함`} value={next} onChange={(e) => setNext(e.target.value)} />
                 <Btn disabled={!next} onClick={async () => { const x = await run((d, ctx) => setNextLoad(d, sel, parseWeight(next, eu), '사용자 지정', ctx)); if (x.ok) { setNext(''); toast('다음 세션 중량을 지정했습니다'); } }}>지정</Btn>
@@ -99,7 +99,7 @@ export const HistoryScreen = () => {
                   {[...sets].reverse().map((p) => (
                     <li key={p.id} className="num flex min-h-11 items-center justify-between gap-2 text-sm">
                       <button type="button" className={`press min-h-11 flex-1 text-left ${p.deleted ? 'text-dust line-through' : ''}`} onClick={() => !p.deleted && open(p)}>
-                        {p.side && p.side !== 'both' ? (p.side === 'L' ? '왼팔 ' : '오른팔 ') : ''}{p.weight === null ? '' : `${fmtKg(p.weight, eu)}${U(eu)} × `}{p.seconds ? `${p.seconds}초` : `${p.reps}회`}{p.rpe !== undefined ? ` @${p.rpe}` : ''}<span className="text-xs text-dust">{e1(p)}</span>
+                        {p.side && p.side !== 'both' ? (p.side === 'L' ? '왼팔 ' : '오른팔 ') : ''}{p.weight === null ? '' : `${fmtKg(p.weight, eu)}${U(eu)} × `}{p.seconds ? `${p.seconds}초` : `${p.reps}회`}{p.rpe !== undefined ? ` @${p.rpe}` : ''}<span className="text-[13px] text-dust">{e1(p)}</span>
                       </button>
                       <span className="flex items-center gap-1">
                         {p.type === 'top' && <Badge tone="warn">Top</Badge>}{p.type === 'extra' && <Badge>계획 외</Badge>}

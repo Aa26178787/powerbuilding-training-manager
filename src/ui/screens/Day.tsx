@@ -24,7 +24,7 @@ import { armRoutineItem, armRoutineRest } from '../../domain/armRoutine';
 import { MergeFlow } from '../MergeFlow';
 import { FunStart } from '../FunStart';
 import { FunBoard, MissionList } from '../FunBoard';
-import { cancelFunSession, changeFunCondition, funActive, funWorkoutOn } from '../../application/fun';
+import { cancelFunSession, changeFunCondition, funActive, funWorkoutOn, nextFunKind } from '../../application/fun';
 import { prOfSet } from '../../application/funBoard';
 import { FUN_BACKOFF_CHOICES, FUN_COND, FUN_COND_ORDER, FunCond, funKindLabel } from '../../domain/fun';
 import { FEEL_HINT, FEEL_KO, FEEL_RPE, FEELS } from '../../engine/band';
@@ -132,7 +132,7 @@ const QualityPicker = ({ value, onChange, disabled }: { value: SetQuality | null
           className={cx('press h-11 rounded-lg border text-[13px] font-semibold', value === q ? (q === 'breakdown' ? 'border-p25 bg-p25/20' : 'border-chalk bg-chalk text-iron') : 'border-rail text-dust')}>{QUALITY_KO[q]}</button>
       ))}
     </div>
-    {value && value !== 'unrated' && <p className="mt-1 text-[11px] text-dust">{QUALITY_HELP[value]}</p>}
+    {value && value !== 'unrated' && <p className="mt-1 text-[12px] text-dust">{QUALITY_HELP[value]}</p>}
   </div>
 );
 
@@ -184,10 +184,10 @@ const RecordSheet = ({ t, onClose }: { t: EditTarget; onClose: () => void }) => 
         <Stepper label={t.group.exercise.loadMode === 'bodyweight_plus' ? '추가 중량' : '중량'} unit={U(eu)} value={weight} onChange={setWeight} steps={[inc]} />
         <Stepper label={isStatic ? '유지 시간' : '반복수'} unit={isStatic ? '초' : '회'} value={reps} onChange={setReps} steps={[1]} decimal={false} />
         <RpePicker value={rpe} onChange={setRpe} />
-        {withQ && <div><div className="mb-1 text-[11px] text-dust">수행 품질(고르지 않으면 미평가)</div><QualityPicker value={quality} onChange={setQuality} /></div>}
-        <div><div className="mb-1 text-[11px] text-dust">이상 태그. 표시한 세트는 진행 판정과 계수 학습에서 뺄 수 있습니다</div><FlagPicker flags={flags} onChange={setFlags} /></div>
-        <label className="block"><span className="mb-1 block text-[11px] text-dust">메모</span><input className="field" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} /></label>
-        {p && <p className="text-xs text-dust">수정 전 값은 변경 이력에 남고, 당시 추천 중량 기록은 지워지지 않습니다.</p>}
+        {withQ && <div><div className="mb-1 text-[12px] text-dust">수행 품질(고르지 않으면 미평가)</div><QualityPicker value={quality} onChange={setQuality} /></div>}
+        <div><div className="mb-1 text-[12px] text-dust">이상 태그. 표시한 세트는 진행 판정과 계수 학습에서 뺄 수 있습니다</div><FlagPicker flags={flags} onChange={setFlags} /></div>
+        <label className="block"><span className="mb-1 block text-[12px] text-dust">메모</span><input className="field" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} /></label>
+        {p && <p className="text-[13px] text-dust">수정 전 값은 변경 이력에 남고, 당시 추천 중량 기록은 지워지지 않습니다.</p>}
       </div>
     </Sheet>
   );
@@ -217,7 +217,7 @@ const Advice = ({ sug, onStop, onUse, openCount, disabled, u }: { sug: Suggestio
   }
   const pr = sug.progress;
   const prog = pr && (
-    <div className="mt-1.5 space-y-0.5 text-[12px] leading-[1.45]">
+    <div className="mt-1.5 space-y-0.5 text-[13px] leading-[1.45]">
       <div className="num text-dust">Backoff {pr.done}/{pr.total}세트 완료{pr.drift != null && pr.done >= 2 ? `, RPE Drift ${pr.drift >= 0 ? '+' : ''}${pr.drift}` : ''}{pr.predictedFinal !== null ? `, 같은 중량이면 마지막 세트 약 @${Math.round(pr.predictedFinal * 2) / 2}${pr.confidence === 'low' ? ' (참고값, 기록 부족)' : ''}` : ''}{pr.lastGuide ? `. 마지막 ${pr.lastGuide}, 상한 @${pr.cap ?? 8}` : ''}</div>
       {pr.warnings.map((w) => <div key={w} className="text-p25">{w}</div>)}
     </div>
@@ -226,16 +226,16 @@ const Advice = ({ sug, onStop, onUse, openCount, disabled, u }: { sug: Suggestio
     <div className="mt-2.5">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          {sug.load !== null && <div className="flex items-baseline gap-2 text-[13px] leading-none font-semibold"><span>추천 <span className="num-d text-[18px]">{fmtKg(sug.load, u)}</span>{U(u)}</span><span className="text-[11px] font-normal text-dust">목표 @{bo.targetMin}~{bo.targetMax}</span></div>}
+          {sug.load !== null && <div className="flex items-baseline gap-2 text-[13px] leading-none font-semibold"><span>추천 <span className="num-d text-[18px]">{fmtKg(sug.load, u)}</span>{U(u)}</span><span className="text-[12px] font-normal text-dust">목표 @{bo.targetMin}~{bo.targetMax}</span></div>}
           <p className="mt-1 text-[12.5px] leading-[1.45] text-dust">{localizeKg(sug.message, u)}</p>
         </div>
         <Chip onClick={() => setWhy(!why)} aria-expanded={why}>{why ? '접기' : '근거'}</Chip>
       </div>
       {why && (<Reveal>
-        <dl className="num mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 rounded-lg bg-deck px-3 py-2 text-[12px]">
+        <dl className="num mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 rounded-lg bg-deck px-3 py-2 text-[13px]">
           {rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-dust">{k}</dt><dd className="text-right">{v}</dd></div>)}
         </dl>
-        <p className="mt-1 text-[11px] leading-[1.45] text-dust">비율 상한은 안전장치라 개인계수 학습에 쓰지 않습니다. 계수는 실제로 든 첫 Backoff의 RPE로만 갱신합니다.</p></Reveal>
+        <p className="mt-1 text-[12px] leading-[1.45] text-dust">비율 상한은 안전장치라 개인계수 학습에 쓰지 않습니다. 계수는 실제로 든 첫 Backoff의 RPE로만 갱신합니다.</p></Reveal>
       )}
     </div>
   );
@@ -255,7 +255,7 @@ const Advice = ({ sug, onStop, onUse, openCount, disabled, u }: { sug: Suggestio
           {sug.load !== null && (
             <div className="flex items-baseline gap-2 text-[13px] leading-none font-semibold">
               <span>추천 <span className="num-d text-[18px]">{fmtKg(sug.load, u)}</span>{U(u)}</span>
-              {sug.confidence && <span className="text-[11px] font-normal text-dust">{CONFIDENCE_KO[sug.confidence]}</span>}
+              {sug.confidence && <span className="text-[12px] font-normal text-dust">{CONFIDENCE_KO[sug.confidence]}</span>}
             </div>
           )}
           {sug.round && sug.load !== null && <div className="num mt-1 text-[11.5px] text-dust">{localizeKg(roundingNote(sug.round.raw, sug.load, sug.round.mode, sug.round.step), u)}</div>}
@@ -266,7 +266,7 @@ const Advice = ({ sug, onStop, onUse, openCount, disabled, u }: { sug: Suggestio
         {(rows.length > 2 || sug.detail) && <Chip onClick={() => setWhy(!why)} aria-expanded={why}>{why ? '접기' : '근거'}</Chip>}
       </div>
       {why && (<Reveal>
-        <dl className="num mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 rounded-lg bg-deck px-3 py-2 text-[12px]">
+        <dl className="num mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 rounded-lg bg-deck px-3 py-2 text-[13px]">
           {rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-dust">{k}</dt><dd className="text-right">{v}</dd></div>)}
         </dl></Reveal>
       )}
@@ -351,7 +351,7 @@ const FeelPicker = ({ value, onChange, cap, lo, hi, disabled }: { value: number 
   if (numeric) return (
     <div>
       <RpeCells value={value} onChange={onChange} lo={lo} hi={hi} cap={cap} disabled={disabled} />
-      <button type="button" className="mt-1 h-11 text-[12px] text-dust underline underline-offset-2" onClick={() => setNumeric(false)}>체감 4단계로 입력</button>
+      <button type="button" className="mt-1 h-11 text-[13px] text-dust underline underline-offset-2" onClick={() => setNumeric(false)}>체감 4단계로 입력</button>
     </div>
   );
   return (
@@ -364,12 +364,12 @@ const FeelPicker = ({ value, onChange, cap, lo, hi, disabled }: { value: number 
             <button key={f} type="button" role="radio" aria-checked={sel} disabled={disabled} onClick={() => onChange(sel ? null : v)}
               className={cx('press flex min-h-[52px] flex-col items-center justify-center rounded-lg px-1', sel ? (cap !== undefined && v > cap ? 'bg-p25 text-white' : 'bg-chalk text-iron') : 'bg-iron text-chalk')}>
               <span className="text-[15px] font-bold">{FEEL_KO[f]}</span>
-              <span className={cx('text-[11px]', sel ? 'opacity-80' : 'text-dust')}>{FEEL_HINT[f]}</span>
+              <span className={cx('text-[12px]', sel ? 'opacity-80' : 'text-dust')}>{FEEL_HINT[f]}</span>
             </button>
           );
         })}
       </div>
-      <button type="button" className="mt-1 h-11 text-[12px] text-dust underline underline-offset-2" onClick={() => setNumeric(true)}>RPE 숫자로 입력</button>
+      <button type="button" className="mt-1 h-11 text-[13px] text-dust underline underline-offset-2" onClick={() => setNumeric(true)}>RPE 숫자로 입력</button>
     </div>
   );
 };
@@ -412,11 +412,11 @@ const SetStrip = ({ g, date, activeId, onEdit, labelOf, valueOf }: {
       const skipped = s.status !== 'done' && s.status !== 'planned';
       return (
         <m.li layout="position" transition={LAYOUT} key={s.id} className={cx('min-w-0 border-t-2 pt-1.5', done ? 'border-chalk' : now ? 'border-chalk/40' : 'border-rail', done && justDone.has(s.id) && 'row-done')}>
-          <div className={cx('text-[11px] leading-4', now ? 'font-semibold text-chalk' : 'text-dust')}>{labelOf(s, i)}{now ? ' 지금' : ''}</div>
+          <div className={cx('text-[12px] leading-4', now ? 'font-semibold text-chalk' : 'text-dust')}>{labelOf(s, i)}{now ? ' 지금' : ''}</div>
           {done && perf.length ? (
             <button type="button" className="hit num-d block w-full truncate text-left text-[16px] leading-6" onClick={() => onEdit({ perf: perf[0], group: g, date })} aria-label={`${labelOf(s, i)} ${perfText(perf[0])} 수정`}>{valueOf(perf)}</button>
           ) : skipped ? (
-            <button type="button" className="press flex h-6 items-center gap-1 text-[12px] text-dust" onClick={() => void run((d) => unskipSet(d, s.id))} aria-label={`${labelOf(s, i)} 건너뜀 되돌리기`}><Undo2 size={13} aria-hidden />{s.status === 'skipped_by_autoregulation' ? '조기 종료' : '건너뜀'}</button>
+            <button type="button" className="press flex h-6 items-center gap-1 text-[13px] text-dust" onClick={() => void run((d) => unskipSet(d, s.id))} aria-label={`${labelOf(s, i)} 건너뜀 되돌리기`}><Undo2 size={13} aria-hidden />{s.status === 'skipped_by_autoregulation' ? '조기 종료' : '건너뜀'}</button>
           ) : (
             <div className="num-d truncate text-[16px] leading-6 text-knurl">×{targetReps(s)}{targetRpe(s) && g.instance.fun?.role !== 'menu' ? ` @${targetRpe(s)}` : ''}</div>
           )}
@@ -438,7 +438,7 @@ const UnitToggle = ({ db, ex, disabled }: { db: Db; ex: Exercise; disabled?: boo
     <span role="radiogroup" aria-label={`${ex.name} 무게 단위`} className="inline-flex rounded-lg bg-deck p-0.5">
       {(['kg', 'lb'] as const).map((u) => (
         <button key={u} type="button" role="radio" aria-checked={cur === u} disabled={disabled} onClick={() => set(u)}
-          className={cx('hit h-7 min-w-10 rounded-md px-2 text-[12px] font-semibold', cur === u ? 'bg-chalk text-iron' : 'text-dust')}>{u}</button>
+          className={cx('hit h-7 min-w-10 rounded-md px-2 text-[13px] font-semibold', cur === u ? 'bg-chalk text-iron' : 'text-dust')}>{u}</button>
       ))}
     </span>
   );
@@ -463,17 +463,17 @@ const CalibratePanel = ({ db, g, date, sug, disabled, onUse }: { db: Db; g: DayG
       <p className="mt-0.5 text-[11.5px] leading-[1.45] text-dust">한 세트를 해 보고 중량·반복·RPE를 넣으면 {target.reps}회 @{target.rpe} 중량을 계산합니다. 이 세트는 기록에 남지 않습니다.</p>
       {bwPlus && !bw && <p className="mt-1 text-[11.5px] text-p25">맨 위에서 오늘 체중을 먼저 넣으세요.</p>}
       <div className="mt-2 grid grid-cols-2 gap-2">
-        <label className="text-[11px] text-dust">{bwPlus ? '추가 중량' : '중량'} {U(eu)}
+        <label className="text-[12px] text-dust">{bwPlus ? '추가 중량' : '중량'} {U(eu)}
           <input className="num-d mt-0.5 h-10 w-full rounded-md bg-iron text-center text-[20px] font-bold outline-none" type="number" inputMode="decimal" step="any" value={w} disabled={disabled} onChange={(x) => setW(x.target.value)} />
         </label>
-        <label className="text-[11px] text-dust">반복
+        <label className="text-[12px] text-dust">반복
           <input className="num-d mt-0.5 h-10 w-full rounded-md bg-iron text-center text-[20px] font-bold outline-none" type="number" inputMode="numeric" value={r} disabled={disabled} onChange={(x) => setR(x.target.value)} />
         </label>
       </div>
       <div className="mt-2"><RpeCells value={e} onChange={setE} disabled={disabled} /></div>
       {res && (
         <div className="mt-2 flex items-center gap-3">
-          <div className="num min-w-0 flex-1 text-[12px] text-dust">
+          <div className="num min-w-0 flex-1 text-[13px] text-dust">
             {res.assistNeeded ? <span className="text-p25">체중만으로도 무겁습니다. 보조를 쓰세요.</span>
               : <>e1RM {fmtW(res.e1rm, eu)}, {localizeKg(roundingNote(Math.max(res.raw, wKg ?? 0), res.rounded ?? 0, mode, step), eu)}</>}
           </div>
@@ -569,7 +569,7 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
           {plates && (
             <>
               <BarDiagram perSide={plates.perSide} unit={wu} />
-              <div className="mt-1 text-center text-[12px] text-dust">
+              <div className="mt-1 text-center text-[13px] text-dust">
                 한쪽 <span className="num-d text-[14px] text-chalk/80">{plates.perSide.join(' ') || '빈 바'}</span>
                 {plates.remainder > 0 && <span className="text-p25">, 가진 원판으로 {plates.remainder}{wu} 모자람</span>}
               </div>
@@ -578,35 +578,35 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
           {belt && (
             <>
               <BeltDiagram stack={belt.perSide} unit={wu} />
-              <div className="mt-1 text-center text-[12px] text-dust">
+              <div className="mt-1 text-center text-[13px] text-dust">
                 벨트에 거는 원판 <span className="num-d text-[14px] text-chalk/80">{belt.perSide.join(' ') || '없음'}</span>
                 {belt.remainder > 0 && <span className="text-p25">, 가진 원판으로 {belt.remainder / 2}{wu} 모자람</span>}
               </div>
             </>
           )}
-          {g.exercise.loadMode === 'bodyweight_plus' && !belt && <div className="text-center text-[12px] text-dust">{assist ? `보조(${assist === 'band' ? '밴드' : '머신'}) 사용, 중량은 0으로` : '추가 중량(벨트에 다는 무게)'}</div>}
-          {unitLbl && <div className="text-center text-[12px] text-dust">{unitLbl} 기준</div>}
+          {g.exercise.loadMode === 'bodyweight_plus' && !belt && <div className="text-center text-[13px] text-dust">{assist ? `보조(${assist === 'band' ? '밴드' : '머신'}) 사용, 중량은 0으로` : '추가 중량(벨트에 다는 무게)'}</div>}
+          {unitLbl && <div className="text-center text-[13px] text-dust">{unitLbl} 기준</div>}
           <div className="mt-2 flex justify-end"><UnitToggle db={db} ex={g.exercise} disabled={disabled} /></div>
           <div className="mt-1"><BigNumber value={weight} onChange={setWeight} onStep={bumpW} step={inc} unit={wu} label={`${labelOf(active)} 중량`} disabled={disabled} /></div>
           <div className="mx-auto mt-1 max-w-[220px]"><BigNumber value={reps} onChange={setReps} onStep={bumpR} step={1} unit={unit} label={`${labelOf(active)} ${active.seconds ? '유지 시간' : '반복수'}`} size="md" disabled={disabled} /></div>
           {withQ && <div className="mt-3"><QualityPicker value={quality} onChange={setQuality} disabled={disabled} /></div>}
           <div className="mt-3"><FeelPicker value={rpe} onChange={setRpe} lo={active.targetRpe} hi={singleTarget(active) ? active.targetRpe : active.targetRpeMax} cap={active.rpeCap} disabled={disabled} /></div>
           {rpe !== null && rpe > active.rpeCap
-            ? <p className="mt-1.5 text-[12px] leading-[1.45] text-p25">상한 @{active.rpeCap}을 넘습니다. 기록은 그대로 남고 다음 세트는 감량을 제안합니다.</p>
-            : <p className="mt-1.5 text-[11px] leading-[1.45] text-dust">{rpeCaption(g, active, qMode)}</p>}
+            ? <p className="mt-1.5 text-[13px] leading-[1.45] text-p25">상한 @{active.rpeCap}을 넘습니다. 기록은 그대로 남고 다음 세트는 감량을 제안합니다.</p>
+            : <p className="mt-1.5 text-[12px] leading-[1.45] text-dust">{rpeCaption(g, active, qMode)}</p>}
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             <Chip className={cx(flags.length > 0 && '!bg-p25/25')} onClick={() => setShowFlags(!showFlags)} aria-expanded={showFlags}><Flag size={13} aria-hidden />{flags.length ? `태그 ${flags.length}` : '태그'}</Chip>
             <Chip disabled={disabled} onClick={() => void run((d, ctx) => skipSets(d, [active.id], false, '사용자 스킵', ctx))}><SkipForward size={13} aria-hidden />이 세트 건너뛰기</Chip>
           </div>
           {showFlags && <Reveal className="mt-2"><FlagPicker flags={flags} onChange={setFlags} /></Reveal>}
           {g.exercise.loadMode === 'bodyweight_plus' && (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] text-dust">
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[13px] text-dust">
               <span>보조</span>
               {(['band', 'machine'] as const).map((a) => <Chip key={a} className={cx(assist === a && '!bg-chalk !text-iron')} aria-pressed={assist === a} onClick={() => { setAssist(assist === a ? null : a); if (assist !== a) setWeight('0'); }}>{a === 'band' ? '밴드' : '머신'}</Chip>)}
             </div>
           )}
           {edited && (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] text-dust">
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[13px] text-dust">
               <span className="w-full">추천 {fmtW(recLoad!, wu)}에서 바꾼 이유(선택)</span>
               {EDIT_REASONS.map((x) => <Chip key={x} className={cx(reason === x && '!bg-chalk !text-iron')} aria-pressed={reason === x} onClick={() => setReason(reason === x ? null : x)}>{x}</Chip>)}
             </div>
@@ -614,11 +614,11 @@ const PbTable = ({ db, g, date, focused, disabled, onEdit }: {
         </div>
       )}
       {focused && active && sug?.needsCalibration && doneHere.length === 0 && !calib && <CalibratePanel db={db} g={g} date={date} sug={sug} disabled={disabled} onUse={(c) => { setCalib(c); if (c.load !== null) setWeight(String(c.load)); }} />}
-      {focused && calib && <p className="num mt-2 text-[12px] text-dust">가벼운 세트로 정한 시작 중량 {calib.load === null ? '-' : fmtW(calib.load, wu)} (e1RM {fmtW(calib.e1rm, wu)}, 추정치) <button className="hit ml-1 underline-offset-2 text-chalk" onClick={() => setCalib(null)}>다시</button></p>}
+      {focused && calib && <p className="num mt-2 text-[13px] text-dust">가벼운 세트로 정한 시작 중량 {calib.load === null ? '-' : fmtW(calib.load, wu)} (e1RM {fmtW(calib.e1rm, wu)}, 추정치) <button className="hit ml-1 underline-offset-2 text-chalk" onClick={() => setCalib(null)}>다시</button></p>}
       <SetStrip g={g} date={date} activeId={focused ? active?.id : undefined} onEdit={onEdit} labelOf={labelOf} valueOf={(perf) => short(perf[0], wu)} />
       {focused && sug && sug.kind !== 'none' && <Advice sug={sug} onStop={stopRest} onUse={(kg) => setWeight(weightInput(kg, wu))} openCount={open.length} disabled={disabled} u={wu} />}
       {focused && sug?.kind === 'none' && sug.message && !(sug.needsCalibration && doneHere.length === 0) && <p className="mt-2.5 text-[12.5px] leading-[1.45] text-dust">{localizeKg(sug.message, wu)}</p>}
-      {g.extras.length > 0 && <div className="num mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-dust"><span>계획 외 세트</span>{g.extras.map((p) => <Chip key={p.id} onClick={() => onEdit({ perf: p, group: g, date })}>{short(p, wu)}</Chip>)}</div>}
+      {g.extras.length > 0 && <div className="num mt-2.5 flex flex-wrap items-center gap-1.5 text-[13px] text-dust"><span>계획 외 세트</span>{g.extras.map((p) => <Chip key={p.id} onClick={() => onEdit({ perf: p, group: g, date })}>{short(p, wu)}</Chip>)}</div>}
       {focused && active && (
         <ActionBar onClick={complete} disabled={disabled || busy || reps === '' || (weight === '' && g.exercise.loadMode !== 'bodyweight_plus')}>
           {weight === '' && g.exercise.loadMode !== 'bodyweight_plus' ? '중량을 넣으세요' : <>{labelOf(active)} 기록 <span className="num-d text-[19px] font-semibold">{weight === '' ? '' : `${fmtKg(w, wu)}${wu} × `}{reps || '?'}{unit === '초' ? '초' : ''}{rpe !== null ? ` @${rpe}` : ''}</span>{withQ && (quality || qMode) ? <span className="ml-1.5 text-[13px] font-semibold opacity-80">{QUALITY_KO[quality ?? 'clean']}</span> : null}</>}
@@ -706,7 +706,7 @@ const ArmTable = ({ db, g, date, focused, disabled, onEdit }: {
   const idx = active ? g.sets.indexOf(active) : -1;
   const kgField = (label: string, value: string, set: (v: string) => void) => (
     <label className="min-w-0 flex-1 text-center">
-      <span className="block text-[11px] text-dust">{label}</span>
+      <span className="block text-[12px] text-dust">{label}</span>
       <span className="flex items-baseline justify-center gap-1">
         <input className="num-d h-12 w-full min-w-0 rounded-lg bg-iron text-center text-[32px] font-bold leading-none outline-none placeholder:text-knurl" placeholder="0" type="number" inputMode="decimal" step="any" aria-label={`${label} 중량`} value={value} disabled={disabled} onChange={(e) => set(e.target.value)} onFocus={(e) => e.target.select()} />
         <span className="shrink-0 text-[13px] text-dust">{U(eu)}</span>
@@ -727,7 +727,7 @@ const ArmTable = ({ db, g, date, focused, disabled, onEdit }: {
               <div className="text-dust">{advice.message}</div>
             </div>
           )}
-          <p className="mt-1.5 text-[11px] leading-[1.45] text-dust">{separate ? '한쪽만 넣으면 그 팔만, 둘 다 비우면 중량 없이 기록합니다. ' : ''}{routine ? (needRpe ? 'RPE를 넣어야 다음 세트와 다음 세션 중량을 계산합니다.' : '양팔·양손 모두 같은 규칙입니다.') : 'ARM은 PDF의 RPE를 그대로 따릅니다.'}</p>
+          <p className="mt-1.5 text-[12px] leading-[1.45] text-dust">{separate ? '한쪽만 넣으면 그 팔만, 둘 다 비우면 중량 없이 기록합니다. ' : ''}{routine ? (needRpe ? 'RPE를 넣어야 다음 세트와 다음 세션 중량을 계산합니다.' : '양팔·양손 모두 같은 규칙입니다.') : 'ARM은 PDF의 RPE를 그대로 따릅니다.'}</p>
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             <Chip disabled={disabled} onClick={() => void run((d, ctx) => skipSets(d, open.map((x) => x.id), false, '사용자 스킵', ctx))}><SkipForward size={13} aria-hidden />남은 {open.length}세트 건너뛰기</Chip>
             {separate && (g.performed[active.id] ?? []).length === 1 && <Chip disabled={disabled} onClick={() => void run((d, ctx) => markSetDone(d, active.id, ctx))}>한 팔만 하고 완료</Chip>}
@@ -752,13 +752,13 @@ const ArmFill = ({ g }: { g: DayGroupView }) => {
   return (
     <div className="mt-2 rounded-lg border border-p25/50 p-2.5">
       <div className="text-sm font-bold text-p25">원본에 값이 없습니다. 직접 입력하세요</div>
-      <p className="mt-0.5 text-xs text-dust">PDF {g.instance.arm?.sourcePage}쪽에 세트·반복수가 없습니다. 자동으로 추정하지 않으니 수행할 값을 정해 주세요.</p>
+      <p className="mt-0.5 text-[13px] text-dust">PDF {g.instance.arm?.sourcePage}쪽에 세트·반복수가 없습니다. 자동으로 추정하지 않으니 수행할 값을 정해 주세요.</p>
       <div className="mt-2 grid grid-cols-3 gap-2">
-        <label className="text-[11px] text-dust">세트<input className="field num-d mt-0.5 text-center" type="number" inputMode="numeric" value={sets} onChange={(e) => setSets(e.target.value)} /></label>
-        <label className="text-[11px] text-dust">반복수<input className="field num-d mt-0.5 text-center" type="number" inputMode="numeric" value={reps} onChange={(e) => setReps(e.target.value)} /></label>
-        <label className="text-[11px] text-dust">또는 초<input className="field num-d mt-0.5 text-center" type="number" inputMode="numeric" value={secs} onChange={(e) => setSecs(e.target.value)} /></label>
+        <label className="text-[12px] text-dust">세트<input className="field num-d mt-0.5 text-center" type="number" inputMode="numeric" value={sets} onChange={(e) => setSets(e.target.value)} /></label>
+        <label className="text-[12px] text-dust">반복수<input className="field num-d mt-0.5 text-center" type="number" inputMode="numeric" value={reps} onChange={(e) => setReps(e.target.value)} /></label>
+        <label className="text-[12px] text-dust">또는 초<input className="field num-d mt-0.5 text-center" type="number" inputMode="numeric" value={secs} onChange={(e) => setSecs(e.target.value)} /></label>
       </div>
-      {g.instance.arm?.rpe === null && g.instance.arm?.rpeRange === null && <div className="mt-2"><div className="mb-1 text-[11px] text-dust">목표 RPE</div><RpeCells value={rpe} onChange={setRpe} /></div>}
+      {g.instance.arm?.rpe === null && g.instance.arm?.rpeRange === null && <div className="mt-2"><div className="mb-1 text-[12px] text-dust">목표 RPE</div><RpeCells value={rpe} onChange={setRpe} /></div>}
       <Btn className="mt-2 w-full" onClick={() => void run((d) => fillArmMissing(d, g.instance.id, { sets: Number(sets), reps: reps ? Number(reps) : null, seconds: secs ? Number(secs) : null, rpe }))}>이 값으로 세트 만들기</Btn>
     </div>
   );
@@ -774,7 +774,7 @@ const EquipmentForm = ({ db, exerciseId, disabled }: { db: Db; exerciseId: strin
   };
   return (
     <div className="mt-3 rounded-lg bg-deck p-2.5 text-sm">
-      <div className="text-xs text-dust">장비 정보(헬스장·기구가 바뀌면 중량이 달라질 수 있어 함께 남깁니다)</div>
+      <div className="text-[13px] text-dust">장비 정보(헬스장·기구가 바뀌면 중량이 달라질 수 있어 함께 남깁니다)</div>
       <div className="mt-1.5 grid grid-cols-2 gap-1.5">
         <input className="field" placeholder="기구 이름·번호" value={id} onChange={(e) => setId(e.target.value)} aria-label="기구 이름·번호" />
         <input className="field num" placeholder={`핀 간격 ${U(unitOfEx(db.exercises[exerciseId], db.settings))}`} type="number" inputMode="decimal" step="any" value={pin} onChange={(e) => setPin(e.target.value)} aria-label="핀 간격" />
@@ -797,7 +797,7 @@ const ArmOneRmForm = ({ db, exerciseId, disabled }: { db: Db; exerciseId: string
   };
   return (
     <div className="mt-3 flex items-center gap-1.5 rounded-lg bg-deck p-2.5 text-sm">
-      <label className="min-w-0 flex-1 text-xs text-dust">기준 1RM(PDF %1RM 처방 계산용)
+      <label className="min-w-0 flex-1 text-[13px] text-dust">기준 1RM(PDF %1RM 처방 계산용)
         <input className="field num mt-1 w-full" type="number" inputMode="decimal" step="any" value={v} onChange={(e) => setV(e.target.value)} />
       </label>
       <Btn className="self-end" disabled={disabled} onClick={save}>저장</Btn>
@@ -830,7 +830,7 @@ const CardMenu = ({ db, g, date, disabled, isFirst, isLast, onEdit, onNote, onCl
       {arm && arm.percent1rm != null && <ArmOneRmForm db={db} exerciseId={g.exercise.id} disabled={disabled} />}
       {arm && (
         <div className="mt-3 space-y-1 text-sm">
-          <div className="text-xs text-dust">{arm.routine ? '팔씨름 루틴 처방' : `PDF ${arm.sourcePage}쪽 원문`}</div>
+          <div className="text-[13px] text-dust">{arm.routine ? '팔씨름 루틴 처방' : `PDF ${arm.sourcePage}쪽 원문`}</div>
           <div>{arm.sourceText || '—'}</div>
           {arm.routine && arm.notes.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[13px] text-dust">{arm.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
           {video && <a className="press mt-1 inline-flex h-10 items-center gap-1.5 rounded-lg bg-deck px-3 text-sm font-semibold" href={video.url} target="_blank" rel="noopener noreferrer"><Play size={15} aria-hidden />운동 영상</a>}
@@ -857,7 +857,7 @@ const NoteSheet = ({ g, disabled, onClose }: { g: DayGroupView; disabled: boolea
       <textarea className="field min-h-28 w-full py-2 leading-[1.5]" maxLength={500} value={text} onChange={(e) => setText(e.target.value)} aria-label="운동 메모"
         placeholder="예: 랫풀다운으로 대체, 넓은 그립. 3세트째 반복이 떨어져 2.5kg 낮춤" />
       <div className="mt-2 flex flex-wrap gap-1.5">{QUICK.map((q) => <Chip key={q} onClick={() => setText(text ? `${text}${/[.,]$/.test(text) ? ' ' : ', '}${q}` : q)}>{q}</Chip>)}</div>
-      <p className="mt-2 text-[12px] leading-[1.45] text-dust">메모는 이 날짜의 이 운동에 붙고 운동 기록 화면에도 보입니다. 중량 계산이나 진행 판정에는 쓰지 않습니다.</p>
+      <p className="mt-2 text-[13px] leading-[1.45] text-dust">메모는 이 날짜의 이 운동에 붙고 운동 기록 화면에도 보입니다. 중량 계산이나 진행 판정에는 쓰지 않습니다.</p>
     </Sheet>
   );
 };
@@ -893,7 +893,7 @@ const SwapSheet = ({ db, g, date, onClose }: { db: Db; g: DayGroupView; date: IS
         <Btn kind="primary" className="w-full" disabled={!pick} onClick={apply}>{pick ? `${db.exercises[pick].name}(으)로 바꾸기` : '운동을 고르세요'}</Btn>
       </div>
     }>
-      <label className="block text-[12px] text-dust">부위·패턴(슬롯)
+      <label className="block text-[13px] text-dust">부위·패턴(슬롯)
         <select className="field mt-1 w-full" value={slotId} onChange={(e) => { setSlotId(e.target.value); setPick(null); }} aria-label="슬롯 선택">
           {CATEGORIES.map((c) => {
             const list = slots.filter((x) => x.categoryId === c.id);
@@ -913,9 +913,9 @@ const SwapSheet = ({ db, g, date, onClose }: { db: Db; g: DayGroupView; date: IS
               <button type="button" disabled={cur} aria-pressed={pick === e.id} onClick={() => setPick(e.id)} className={cx('flex min-h-[52px] w-full items-center gap-3 px-3 py-2 text-left', pick === e.id && 'bg-rail/60')}>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14px] font-semibold">{fav.has(e.id) ? '★ ' : ''}{e.name}</span>
-                  <span className="block truncate text-[12px] text-dust">{EQUIPMENT_NAMES[e.equipment ?? 'other']}{last ? <>, 지난번 <span className="num-d text-[13px] text-chalk/80">{last}</span></> : ', 기록 없음(처음엔 가벼운 세트로 시작 중량을 정합니다)'}</span>
+                  <span className="block truncate text-[13px] text-dust">{EQUIPMENT_NAMES[e.equipment ?? 'other']}{last ? <>, 지난번 <span className="num-d text-[13px] text-chalk/80">{last}</span></> : ', 기록 없음(처음엔 가벼운 세트로 시작 중량을 정합니다)'}</span>
                 </span>
-                {cur && <span className="text-[12px] text-dust">지금 운동</span>}
+                {cur && <span className="text-[13px] text-dust">지금 운동</span>}
               </button>
             </li>
           );
@@ -970,7 +970,7 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
           ) : started ? (
             <div className="num-d truncate text-[14px] leading-5 text-dust">{prescriptionText(g)}</div>
           ) : (
-            <div className="truncate text-[12px] leading-5 text-dust">{prevSummary ? <>지난번 <span className="num-d text-[14px] text-chalk/80">{prevSummary}</span></> : <>지난 기록 없음&nbsp;&nbsp;<span className="num-d text-[14px]">{prescriptionText(g)}</span></>}</div>
+            <div className="truncate text-[13px] leading-5 text-dust">{prevSummary ? <>지난번 <span className="num-d text-[14px] text-chalk/80">{prevSummary}</span></> : <>지난 기록 없음&nbsp;&nbsp;<span className="num-d text-[14px]">{prescriptionText(g)}</span></>}</div>
           )}
         </button>
         <span className={cx('num-d shrink-0 leading-6 tabular-nums', focused ? 'text-[22px]' : 'text-[17px] text-dust', finished && 'text-chalk')}>{doneCount}<span className="text-knurl">/{g.sets.length}</span></span>
@@ -988,7 +988,7 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
         </button>
       )}
       {focused && g.exercise.pause && <div className="mt-2 text-[12.5px] text-dust">정지: {g.exercise.pause.position}, {g.exercise.pause.seconds}초</div>}
-      {nextLine && !focused && <div className={cx('mt-1 truncate text-[12px] text-dust', 'pl-8')}>{nextLine}</div>}
+      {nextLine && !focused && <div className={cx('mt-1 truncate text-[13px] text-dust', 'pl-8')}>{nextLine}</div>}
       {focused && hasTags && (
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           {g.movedFrom && <Tag>{fmtDateKo(g.movedFrom)}에서 옮김</Tag>}
@@ -1021,7 +1021,7 @@ const GroupCard = ({ db, g, date, disabled, onEdit, isFirst, isLast, focused, on
           </div>
         </div>
       )}
-      {focused && dec && !arm && dec.notes?.length && dec.instanceId !== g.instance.id ? <p className="mt-2 text-[12px] leading-[1.45] text-dust">지난번: {dec.notes.join(' / ')}</p> : null}
+      {focused && dec && !arm && dec.notes?.length && dec.instanceId !== g.instance.id ? <p className="mt-2 text-[13px] leading-[1.45] text-dust">지난번: {dec.notes.join(' / ')}</p> : null}
       {focused && arm?.routine && arm.notes.length > 0 && (
         <ul className="mt-2 space-y-0.5 text-[12.5px] leading-[1.45] text-dust">{arm.notes.slice(0, 2).map((n) => <li key={n}>· {n}</li>)}</ul>
       )}
@@ -1046,15 +1046,15 @@ const ReportSheet = ({ report, onClose }: { report: SessionReport; onClose: () =
   return (
   <Sheet title="세션 요약" onClose={onClose} footer={<Btn kind="primary" className="w-full" onClick={onClose}>확인</Btn>}>
     <div className="grid grid-cols-3 gap-2 text-center">
-      <div className="rounded-lg bg-deck p-2.5"><div className="num-d text-[28px] leading-none">{report.doneSets}/{report.plannedSets}</div><div className="mt-1 text-[11px] text-dust">계획 세트</div></div>
-      <div className="rounded-lg bg-deck p-2.5"><div className="num-d text-[28px] leading-none">{report.extraSets}</div><div className="mt-1 text-[11px] text-dust">계획 외 세트</div></div>
-      <div className="rounded-lg bg-deck p-2.5"><div className={cx('num-d text-[28px] leading-none', report.rpeOverCap > 0 && 'text-p25')}>{report.rpeOverCap}</div><div className="mt-1 text-[11px] text-dust">RPE 상한 초과</div></div>
+      <div className="rounded-lg bg-deck p-2.5"><div className="num-d text-[28px] leading-none">{report.doneSets}/{report.plannedSets}</div><div className="mt-1 text-[12px] text-dust">계획 세트</div></div>
+      <div className="rounded-lg bg-deck p-2.5"><div className="num-d text-[28px] leading-none">{report.extraSets}</div><div className="mt-1 text-[12px] text-dust">계획 외 세트</div></div>
+      <div className="rounded-lg bg-deck p-2.5"><div className={cx('num-d text-[28px] leading-none', report.rpeOverCap > 0 && 'text-p25')}>{report.rpeOverCap}</div><div className="mt-1 text-[12px] text-dust">RPE 상한 초과</div></div>
     </div>
     {report.plannedSets > report.doneSets && <p className="mt-3 text-sm text-dust">남은 {report.plannedSets - report.doneSets}세트는 자동으로 미수행 처리하지 않았습니다. 캘린더에서 다른 날로 옮기거나 면제·미수행으로 확정할 수 있습니다.</p>}
     {report.decisions.length > 0 && <h3 className="mt-4 mb-1 text-sm font-bold">다음 세션 추천</h3>}
     <ul className="space-y-1.5">
       {report.decisions.map((d, i) => (
-        <li key={i} className="rounded-lg bg-deck p-2.5 text-sm"><div className="flex justify-between gap-2 font-semibold"><span>{d.exerciseName}</span><span className="num-d text-[17px]">{fmtW(d.nextLoad, uOf(d.exerciseName))}</span></div><div className="text-xs text-dust">{localizeKg(d.reason, uOf(d.exerciseName))}</div></li>
+        <li key={i} className="rounded-lg bg-deck p-2.5 text-sm"><div className="flex justify-between gap-2 font-semibold"><span>{d.exerciseName}</span><span className="num-d text-[17px]">{fmtW(d.nextLoad, uOf(d.exerciseName))}</span></div><div className="text-[13px] text-dust">{localizeKg(d.reason, uOf(d.exerciseName))}</div></li>
       ))}
     </ul>
     {report.learned.length > 0 && <h3 className="mt-4 mb-1 text-sm font-bold">계수 학습 관측</h3>}
@@ -1084,7 +1084,7 @@ const RestTimer = ({ since, target, range, onClose, onStart }: { since: string; 
       <div className="mx-auto flex h-[56px] max-w-[520px] items-center gap-2 px-4">
         <Timer size={18} className={done ? 'text-p10' : 'text-dust'} aria-hidden />
         <span className="num-d text-[22px] leading-none">{mmss(elapsed)}</span>
-        <span className="num text-[12px] leading-tight text-dust">/ {mmss(goal)}{done ? ', 충분' : ''}{range ? <span className="block">권장 {range}</span> : null}</span>
+        <span className="num text-[13px] leading-tight text-dust">/ {mmss(goal)}{done ? ', 충분' : ''}{range ? <span className="block">권장 {range}</span> : null}</span>
         <span className="ml-auto flex gap-1">
           <Chip className="!h-9 px-2.5 num-d !text-[15px]" onClick={() => setExtra(extra - 15)} aria-label="권장 시간 15초 줄이기">−15</Chip>
           <Chip className="!h-9 px-2.5 num-d !text-[15px]" onClick={() => setExtra(extra + 15)} aria-label="권장 시간 15초 늘리기">+15</Chip>
@@ -1109,6 +1109,7 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
   const [bwOpen, setBwOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [funOpen, setFunOpen] = useState(false);
+  const [funMore, setFunMore] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
   useEffect(() => { ensureWeeksFor([date, addDays(date, 7), addDays(date, 14)]); }, [date, db?.settings.programStart]);
   if (!db) return null;
@@ -1170,8 +1171,8 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
       <header className="flex items-center gap-1">
         <button type="button" className="press flex h-11 w-11 items-center justify-center rounded-lg text-dust" onClick={() => onDate(addDays(date, -1))} aria-label="전날"><ChevronLeft size={22} /></button>
         <div className="min-w-0 flex-1 text-center">
-          <div className="flex justify-center"><span className="relative"><h1 className="text-[16px] leading-5 font-bold">{fmtDateKo(date)}</h1>{date !== today && <button type="button" className="press absolute top-1/2 left-full ml-2 inline-flex h-5 -translate-y-1/2 items-center whitespace-nowrap rounded-md bg-deck px-2 text-[11px] leading-none font-semibold text-chalk after:absolute after:-inset-x-2 after:-inset-y-3 after:content-['']" onClick={() => onDate(today)}>오늘</button>}</span></div>
-          <div className="num flex h-5 items-center justify-center gap-2 text-[11px] text-dust"><span>{total ? `${date === today ? '오늘, ' : ''}${total}세트 중 ${done}세트` : '계획 없음'}</span></div>
+          <div className="flex justify-center"><span className="relative"><h1 className="text-[16px] leading-5 font-bold">{fmtDateKo(date)}</h1>{date !== today && <button type="button" className="press absolute top-1/2 left-full ml-2 inline-flex h-5 -translate-y-1/2 items-center whitespace-nowrap rounded-md bg-deck px-2 text-[12px] leading-none font-semibold text-chalk after:absolute after:-inset-x-2 after:-inset-y-3 after:content-['']" onClick={() => onDate(today)}>오늘</button>}</span></div>
+          <div className="num flex h-5 items-center justify-center gap-2 text-[12px] text-dust"><span>{total ? `${date === today ? '오늘, ' : ''}${total}세트 중 ${done}세트` : '계획 없음'}</span></div>
         </div>
         <button type="button" className="press flex h-11 w-11 items-center justify-center rounded-lg text-dust" onClick={() => onDate(addDays(date, 1))} aria-label="다음 날"><ChevronRight size={22} /></button>
       </header>
@@ -1204,28 +1205,37 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
 
       {date === today && <DeloadCard db={db} today={today} disabled={readOnly} />}
       {funOn && fw?.fun && (
-        <div className="-mx-3 mt-1 border-y border-rail px-4 py-3 text-[13px]">
+        <div className="-mx-3 mt-1 border-y border-rail px-4 py-3">
           <div className="flex items-center justify-between gap-2">
-            <b className="text-[15px]">{funKindLabel(fw.fun.kind)}</b>
-            <span className="flex shrink-0 gap-1.5">
-              {!fwRecorded && !readOnly && <Chip onClick={() => void reselect()}>메뉴 다시 고르기</Chip>}
-              <Chip onClick={() => setBoardOpen(true)}>기록판</Chip>
-            </span>
+            <b className="text-[16px]">{funKindLabel(fw.fun.kind)}</b>
+            <Chip aria-expanded={funMore} onClick={() => setFunMore(!funMore)}>{funMore ? '접기' : '더보기'}</Chip>
           </div>
-          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="컨디션">
-            {FUN_COND_ORDER.map((k) => (
-              <Chip key={k} aria-pressed={fw.fun!.cond === k} disabled={readOnly || (k === 'test' && fw.fun!.cond !== 'test' && !!db.settings.fun?.testWeeks?.includes(weekStart(date)))}
-                className={fw.fun!.cond === k ? '!bg-chalk !text-iron' : ''} onClick={() => { if (fw.fun!.cond !== k) void changeCond(k); }}>{FUN_COND[k].ko}</Chip>
-            ))}
+          <div className="mt-2 grid grid-cols-4 gap-2" role="group" aria-label="컨디션">
+            {FUN_COND_ORDER.map((k) => {
+              const on = fw.fun!.cond === k;
+              return (
+                <button key={k} type="button" aria-pressed={on} className={cx('press h-11 rounded-lg border border-rail text-sm font-bold disabled:opacity-35', on && 'border-chalk bg-chalk text-iron')}
+                  disabled={readOnly || (k === 'test' && !on && !!db.settings.fun?.testWeeks?.includes(weekStart(date)))} onClick={() => { if (!on) void changeCond(k); }}>{FUN_COND[k].ko}</button>
+              );
+            })}
           </div>
-          <p className="mt-1.5 text-xs leading-[1.5] text-dust">싱글 @{FUN_COND[fw.fun.cond].single}{fwBackoff ? `, 백오프 ${fwBackoff.count}×${fwBackoff.reps} @8` : ''}. 워밍업을 해 보고 몸 상태가 다르면 바꿔도 됩니다.</p>
-          {fw.fun.kind !== 'C' && !readOnly && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-dust">이번만</span>
-              {FUN_BACKOFF_CHOICES.map(([ss, rr]) => {
-                const cur = fwBackoff?.count === ss && fwBackoff?.reps === rr;
-                return <Chip key={`${ss}x${rr}`} aria-pressed={cur} className={cur ? '!bg-chalk !text-iron' : ''} onClick={() => { if (!cur) void changeCond(fw.fun!.cond, [ss, rr]); }}>{ss}×{rr}</Chip>;
-              })}
+          {funMore && (
+            <div className="mt-3 space-y-2.5">
+              {fw.fun.kind !== 'C' && !readOnly && (
+                <div>
+                  <div className="mb-1 text-[13px] text-dust">이번만 백오프 바꾸기</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FUN_BACKOFF_CHOICES.map(([ss, rr]) => {
+                      const cur = fwBackoff?.count === ss && fwBackoff?.reps === rr;
+                      return <Chip key={`${ss}x${rr}`} aria-pressed={cur} className={cur ? '!bg-chalk !text-iron' : ''} onClick={() => { if (!cur) void changeCond(fw.fun!.cond, [ss, rr]); }}>{ss}×{rr}</Chip>;
+                    })}
+                  </div>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                {!fwRecorded && !readOnly && <Chip onClick={() => void reselect()}>메뉴 다시 고르기</Chip>}
+                <Chip onClick={() => setBoardOpen(true)}>기록판</Chip>
+              </div>
             </div>
           )}
         </div>
@@ -1233,7 +1243,7 @@ export const DayScreen = ({ date, onDate, onCalendar }: { date: ISODate; onDate:
       {showFunStart && (
         <section className="pt-4">
           <h2 className="text-[20px] leading-tight font-bold">{date === today ? '오늘 세션' : `${fmtDateKo(date)} 세션`}</h2>
-          <p className="mt-1 text-[13px] leading-[1.5] text-dust">순서대로 A 스쿼트 → B 벤치 → C 스모가 돌아갑니다. 컨디션을 고르고 메뉴를 정하면 시작합니다.</p>
+          <p className="mt-1 text-[15px] text-dust">다음은 {funKindLabel(nextFunKind(db))}</p>
           <Btn kind="primary" className="mt-3 w-full" onClick={() => setFunOpen(true)}>세션 시작</Btn>
           <div className="mt-5 border-t border-rail pt-4">
             <div className="mb-2 flex items-baseline justify-between"><span className="text-[15px] font-bold">이번 주 미션</span><Chip onClick={() => setBoardOpen(true)}>기록판</Chip></div>

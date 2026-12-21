@@ -33,7 +33,7 @@ export class Crash extends Component<{ children: ReactNode }, { error: Error | n
         <button type="button" className="press h-12 w-full rounded-xl bg-chalk font-bold text-iron" onClick={() => location.reload()}>다시 열기</button>
         <button type="button" className="press mt-2 h-11 w-full rounded-xl border border-rail" onClick={() => void refresh()}>앱 파일 새로 받기</button>
         <button type="button" className="press mt-2 h-11 w-full rounded-xl border border-rail" onClick={() => void rawBackup().catch((x) => alert(String(x)))}>기록 긴급 백업(JSON, ARM 자료 포함 가능)</button>
-        <pre className="mt-4 whitespace-pre-wrap break-all text-[12px] text-dust">{`${e.name}: ${e.message}\n${(e.stack ?? '').split('\n').slice(0, 6).join('\n')}`}</pre>
+        <pre className="mt-4 whitespace-pre-wrap break-all text-[13px] text-dust">{`${e.name}: ${e.message}\n${(e.stack ?? '').split('\n').slice(0, 6).join('\n')}`}</pre>
       </div>
     );
   }

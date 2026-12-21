@@ -26,6 +26,7 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
   const [anchor, setAnchor] = useState<ISODate>(today);
   const [drill, setDrill] = useState(false);
   const [board, setBoard] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
   const period = mode === 'week' ? { start: weekStart(anchor), end: addDays(weekStart(anchor), 6) } : { start: monthStart(anchor), end: monthEnd(anchor) };
   useEffect(() => { ensureWeeksFor(datesBetween(period.start, period.end).filter((_, i) => i % 7 === 0).concat(period.end)); }, [period.start, period.end, db?.settings.programStart]);
   if (!db) return null;
@@ -86,9 +87,9 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
             <div className="text-[13px] text-dust">대회 {fmtDateKo(meet as string)}까지</div>
             <div className="num-d text-[72px] leading-[68px] font-bold tracking-[-0.01em]">{dday === 0 ? '오늘' : dday}{dday > 0 && <span className="ml-1 text-[24px] font-semibold">일</span>}</div>
           </div>
-          <dl className="text-right text-[12px] leading-[22px] text-dust">
+          <dl className="text-right text-[13px] leading-[22px] text-dust">
             {lifts.map((l) => <div key={l.ko} className="flex items-baseline justify-end gap-1.5"><dt>{l.ko}</dt><dd className="num-d text-[16px] text-chalk">{l.v === null ? '—' : `${fmtKg(l.v, l.u)}${l.u}`}</dd></div>)}
-            <div className="text-[11px]">최근 e1RM</div>
+            <div className="text-[12px]">최근 e1RM</div>
           </dl>
         </section>
       )}
@@ -96,7 +97,7 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
       <section aria-label="오늘 세션" className="border-b border-rail py-4">
         <div className="flex items-baseline justify-between">
           <h2 className="text-[15px] font-bold">{session ? `${fmtDateKo(session.date)} 세션 진행 중` : '오늘 세션'}</h2>
-          {todayGroups.length > 0 && <span className="text-[12px] text-dust">{pbToday.length}종목{armToday.length ? `, ARM ${armToday.length}종목` : ''}</span>}
+          {todayGroups.length > 0 && <span className="text-[13px] text-dust">{pbToday.length}종목{armToday.length ? `, ARM ${armToday.length}종목` : ''}</span>}
         </div>
         {notStarted && <p className="mt-2 text-[13px] text-dust">프로그램은 {fmtDateKo(db.settings.programStart as string)}에 시작합니다.</p>}
         {todayGroups.length > 0 ? (
@@ -124,6 +125,11 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
         )}
       </section>
 
+      {funActive(db, today) && (
+        <button type="button" aria-expanded={statsOpen} className="press flex min-h-14 w-full items-center justify-between border-b border-rail text-left text-[15px] font-semibold" onClick={() => setStatsOpen(!statsOpen)}>달성률 {statsOpen ? '접기' : '보기'}<ChevronRight size={18} aria-hidden className={cx('text-dust transition-transform', statsOpen && 'rotate-90')} /></button>
+      )}
+      {(!funActive(db, today) || statsOpen) && (
+        <>
       <section aria-label="기간 달성률" className="border-b border-rail py-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex shrink-0 rounded-lg border border-rail p-0.5" role="tablist" aria-label="기간">
@@ -140,7 +146,7 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
         <button type="button" className="mt-2 block w-full text-left" onClick={() => setDrill(true)} aria-label="운동별 세트 보기">
           <div className="flex items-baseline justify-between gap-2">
             <span className="num text-[13px] text-dust">{label}</span>
-            <span className="text-[12px] text-dust">원본 계획 <span className="num-d text-[17px] text-chalk">{a.pb.original.done}/{a.pb.original.total}</span>세트</span>
+            <span className="text-[13px] text-dust">원본 계획 <span className="num-d text-[17px] text-chalk">{a.pb.original.done}/{a.pb.original.total}</span>세트</span>
           </div>
           {mode === 'week' && isCurrent && (
             <>
@@ -156,8 +162,8 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
                   </div>
                 ))}
               </div>
-              <div className="mt-1.5 grid grid-cols-7 gap-1.5 text-center text-[11px] text-dust">{week.map((x, i) => <span key={x.d} className={cx(x.d === today && 'font-bold text-chalk')}>{WD[i]}</span>)}</div>
-              <div className="mt-2 flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] text-dust">
+              <div className="mt-1.5 grid grid-cols-7 gap-1.5 text-center text-[12px] text-dust">{week.map((x, i) => <span key={x.d} className={cx(x.d === today && 'font-bold text-chalk')}>{WD[i]}</span>)}</div>
+              <div className="mt-2 flex flex-wrap gap-x-3.5 gap-y-1 text-[12px] text-dust">
                 <span><span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-[2px] bg-chalk align-[-1px]" />완료</span>
                 <span><span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-[2px] bg-rail align-[-1px]" />남음</span>
                 {week.some((x) => x.overdue) && <span><span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-[2px] align-[-1px] shadow-[inset_0_0_0_1px_var(--color-p25)]" />지난 계획, 미확정</span>}
@@ -183,11 +189,13 @@ export const HomeScreen = ({ go }: { go: (tab: string, date?: ISODate) => void }
         </div>
         {help && <Reveal><p className="mt-3 text-[12.5px] leading-[1.55] text-dust">원본 계획 달성률은 기간 전체(아직 오지 않은 날 포함)가 분모입니다. 기한 경과분 이행률은 오늘까지 예정된 세트만 봅니다. 크레딧은 옮겨서 수행해도 원래 계획일의 기간에 들어갑니다.</p></Reveal>}
       </section>
+        </>
+      )}
 
       {fatigueReport(db).length > 0 && (
         <button type="button" className="press flex w-full items-start gap-3 border-b border-rail py-3.5 text-left text-[13px]" onClick={() => go('analysis')}>
           <TriangleAlert size={18} className="mt-0.5 shrink-0 text-p25" aria-hidden />
-          <span className="min-w-0"><b>기록 기반 피로 신호 {fatigueReport(db).length}건</b><span className="mt-0.5 block text-xs text-dust">{fatigueReport(db)[0].message}</span></span>
+          <span className="min-w-0"><b>기록 기반 피로 신호 {fatigueReport(db).length}건</b><span className="mt-0.5 block text-[13px] text-dust">{fatigueReport(db)[0].message}</span></span>
         </button>
       )}
 

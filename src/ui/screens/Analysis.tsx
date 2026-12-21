@@ -39,7 +39,7 @@ const WeightEditor = ({ ex, onClose }: { ex: Exercise; onClose: () => void }) =>
           if (r.ok) { toast('가중치를 저장했습니다'); onClose(); }
         }}>저장</Btn>
       </div>}>
-      <p className="mb-2 text-xs text-dust">주동근 1.0, 주요 보조근 0.5가 기본입니다. 근사치이므로 본인 기준에 맞게 바꿀 수 있습니다.</p>
+      <p className="mb-2 text-[13px] text-dust">주동근 1.0, 주요 보조근 0.5가 기본입니다. 근사치이므로 본인 기준에 맞게 바꿀 수 있습니다.</p>
       <ul className="divide-y divide-rail">
         {MUSCLES.map(([id, name]) => (
           <li key={id} className="flex min-h-[48px] items-center justify-between gap-2 text-sm">
@@ -86,7 +86,7 @@ export const AnalysisScreen = () => {
         <>
           <SectionTitle>기록 기반 피로 신호</SectionTitle>
           <ul className="space-y-1.5">{fatigue.map((f, i) => <li key={i} className="rounded-xl border border-p15/60 p-3 text-sm">{f.message}</li>)}</ul>
-          <p className="mt-1 text-xs text-dust">최근 3회 기록에서 찾은 검토 신호입니다. 진단이 아니며 자동으로 중량을 바꾸지 않습니다.</p>
+          <p className="mt-1 text-[13px] text-dust">최근 3회 기록에서 찾은 검토 신호입니다. 진단이 아니며 자동으로 중량을 바꾸지 않습니다.</p>
         </>
       )}
 
@@ -99,7 +99,7 @@ export const AnalysisScreen = () => {
       <div className="rounded-xl bg-steel p-3">
         {vol.length === 0 ? <p className="text-sm text-dust">이 기간에 완료한 세트가 없습니다.</p>
           : <StackedBars names={['직접(주동근)', '간접(보조근 가중)']} rows={vol.map((v) => ({ label: MUSCLE_KO[v.muscle] ?? v.muscle, a: v.direct, b: v.indirect }))} />}
-        <p className="mt-3 text-xs text-dust">근육군별 가중 유효 세트. 실제로 완료한 세트만 셉니다(계획 외 세트 포함, ARM 제외). 주동근 1.0, 보조근 0.5는 추정 관리 지표입니다.</p>
+        <p className="mt-3 text-[13px] text-dust">근육군별 가중 유효 세트. 실제로 완료한 세트만 셉니다(계획 외 세트 포함, ARM 제외). 주동근 1.0, 보조근 0.5는 추정 관리 지표입니다.</p>
         <Row label="SBD·Strength 계획 세트">{sbd.original.total ? `${sbd.original.done}/${sbd.original.total}세트 (${sbd.original.pct}%)` : '계획 없음'}</Row>
       </div>
 
@@ -116,7 +116,7 @@ export const AnalysisScreen = () => {
             ))}
           </ul>
         )}
-        <p className="mt-3 text-xs text-dust">운동 패턴별 실제 작업 세트 수(가중치 없음). 근육군 유효 세트와 다른 지표라 합치지 않습니다.</p>
+        <p className="mt-3 text-[13px] text-dust">운동 패턴별 실제 작업 세트 수(가중치 없음). 근육군 유효 세트와 다른 지표라 합치지 않습니다.</p>
       </div>
 
       {slotRows.length > 0 && (<>
@@ -124,12 +124,12 @@ export const AnalysisScreen = () => {
         <ul className="divide-y divide-rail rounded-xl bg-steel px-3">
           {slotRows.map((r) => (
             <li key={r.slotId} className="flex min-h-11 items-center justify-between gap-2 text-sm">
-              <span className="min-w-0"><span className="block truncate">{slotById(db, r.slotId)?.name ?? r.slotId}</span><span className="block truncate text-[12px] text-dust">{r.exercises.map((id) => db.exercises[id]?.name ?? id).join(', ')}</span></span>
+              <span className="min-w-0"><span className="block truncate">{slotById(db, r.slotId)?.name ?? r.slotId}</span><span className="block truncate text-[13px] text-dust">{r.exercises.map((id) => db.exercises[id]?.name ?? id).join(', ')}</span></span>
               <span className="num-d shrink-0 text-[15px]">{r.done}/{r.planned}</span>
             </li>
           ))}
         </ul>
-        <p className="mt-1 text-xs text-dust">운동을 바꿔도 슬롯 처방 기준으로 이어서 셉니다.</p>
+        <p className="mt-1 text-[13px] text-dust">운동을 바꿔도 슬롯 처방 기준으로 이어서 셉니다.</p>
       </>)}
 
       <SectionTitle>운동별 추세</SectionTitle>
@@ -143,13 +143,13 @@ export const AnalysisScreen = () => {
             {trend.hasE1rm && (
               <>
                 <div className="text-sm font-bold">추정 1RM{ex?.loadMode === 'bodyweight_plus' ? ' (체중 포함 부하)' : ''}</div>
-                <p className="mb-1 text-xs text-dust">세션의 대표 세트 기준. Top Set은 보수적 공식, 그 외는 반복·RPE 역산.</p>
+                <p className="mb-1 text-[13px] text-dust">세션의 대표 세트 기준. Top Set은 보수적 공식, 그 외는 반복·RPE 역산.</p>
                 <LineChart title="추정 1RM 추세" unit={U(eu)} labels={trend.e1rm.map((p) => md(p.date))} hollow={trend.e1rm.map((p) => p.flagged)} series={[{ name: '추정 1RM', color: 'c1', values: trend.e1rm.map((p) => dispNum(p.value, eu)) }]} />
               </>
             )}
             <div className="mt-3 text-sm font-bold">대표 세트 중량{ex?.loadMode === 'bodyweight_plus' ? ' (추가 중량)' : ''}</div>
             <LineChart title="대표 세트 중량 추세" unit={U(eu)} labels={trend.load.map((p) => md(p.date))} hollow={trend.load.map((p) => p.flagged)} series={[{ name: '중량', color: 'c2', values: trend.load.map((p) => dispNum(p.value, eu)) }]} />
-            <p className="text-xs text-dust">최근: {localizeKg(trend.load[trend.load.length - 1].label, eu)}</p>
+            <p className="text-[13px] text-dust">최근: {localizeKg(trend.load[trend.load.length - 1].label, eu)}</p>
           </>
         )}
         {ex && ex.role !== 'arm' && <Btn className="mt-3 w-full" onClick={() => setEditEx(ex)}>이 운동의 근육군 가중치 편집</Btn>}
@@ -212,11 +212,11 @@ const BackoffAnalysis = () => {
           <div className="text-sm font-bold">첫·마지막 Backoff RPE</div>
           <LineChart title="첫·마지막 Backoff RPE" unit="" labels={labels} series={[{ name: '첫 세트', color: 'c1', values: firstRpe }, { name: '마지막 세트', color: 'c2', values: lastRpe }]} />
           <div className="mt-3 text-sm font-bold">세션별 RPE Drift</div>
-          <p className="mb-1 text-xs text-dust">같은 중량·반복으로 한 세션만 표시합니다. 중량을 바꾼 세션은 비어 있습니다.</p>
-          {drift.some((v) => v !== null) ? <LineChart title="세션별 RPE Drift" unit="" labels={labels} series={[{ name: 'Drift', color: 'c1', values: drift }]} /> : <p className="text-xs text-dust">비교 가능한 세션이 아직 없습니다.</p>}
+          <p className="mb-1 text-[13px] text-dust">같은 중량·반복으로 한 세션만 표시합니다. 중량을 바꾼 세션은 비어 있습니다.</p>
+          {drift.some((v) => v !== null) ? <LineChart title="세션별 RPE Drift" unit="" labels={labels} series={[{ name: 'Drift', color: 'c1', values: drift }]} /> : <p className="text-[13px] text-dust">비교 가능한 세션이 아직 없습니다.</p>}
           <div className="mt-3 text-sm font-bold">모델 예측 오차 (실제 − 예측)</div>
-          <p className="mb-1 text-xs text-dust">실제로 든 첫 Backoff 중량에서 각 모델이 예측한 RPE와 비교합니다. 0보다 크면 실제가 더 힘들었다는 뜻입니다.</p>
-          {cmpRows.length ? <LineChart title="모델 예측 오차" unit="" labels={cmpRows.map((r) => md(r.date))} series={[{ name: 'A: RTS 개인화', color: 'c1', values: errA }, ...(errB.some((v) => v !== null) ? [{ name: 'B: 비율', color: 'c2' as const, values: errB }] : [])]} /> : <p className="text-xs text-dust">정상 수행한 첫 Backoff 기록이 아직 없습니다.</p>}
+          <p className="mb-1 text-[13px] text-dust">실제로 든 첫 Backoff 중량에서 각 모델이 예측한 RPE와 비교합니다. 0보다 크면 실제가 더 힘들었다는 뜻입니다.</p>
+          {cmpRows.length ? <LineChart title="모델 예측 오차" unit="" labels={cmpRows.map((r) => md(r.date))} series={[{ name: 'A: RTS 개인화', color: 'c1', values: errA }, ...(errB.some((v) => v !== null) ? [{ name: 'B: 비율', color: 'c2' as const, values: errB }] : [])]} /> : <p className="text-[13px] text-dust">정상 수행한 첫 Backoff 기록이 아직 없습니다.</p>}
           <table className="num mt-2 w-full text-[12.5px]">
             <thead><tr className="text-left text-dust"><th className="py-1 font-normal">지표</th><th className="py-1 text-right font-normal">A: RTS 개인화</th><th className="py-1 text-right font-normal">B: 비율</th></tr></thead>
             <tbody>
@@ -227,7 +227,7 @@ const BackoffAnalysis = () => {
               {metricRow('과중량 추천(추정)', (m) => pctTxt(m.overRate, m.overN))}
             </tbody>
           </table>
-          <p className="mt-1 text-xs leading-[1.5] text-dust">적중률은 그 모델의 추천 중량을 실제로 든 세션만 셉니다. 두 모델이 같은 RTS 변환을 쓰므로 비교가 완전히 독립적이지는 않습니다.</p>
+          <p className="mt-1 text-[13px] leading-[1.5] text-dust">적중률은 그 모델의 추천 중량을 실제로 든 세션만 셉니다. 두 모델이 같은 RTS 변환을 쓰므로 비교가 완전히 독립적이지는 않습니다.</p>
           <div className="mt-3 text-sm font-bold">Backoff ÷ Top 중량</div>
           <LineChart title="Top 대비 첫 Backoff 중량 비율" unit="%" labels={labels} series={[{ name: '첫 Backoff 비율', color: 'c1', values: ratio }]} />
           {latest && (<>
@@ -243,7 +243,7 @@ const BackoffAnalysis = () => {
                   <td className="py-1 text-right">{r.flags.length ? '태그' : r.endReason}</td>
                 </tr>))}</tbody>
             </table>
-            <p className="mt-1 text-xs text-dust">휴식은 타이머의 '세트 시작'으로 기록한 값입니다. ≈ 표시는 기록 간격(세트 수행 시간 포함, 근사값)입니다.{latest.fatigue.messages.length ? ` ${latest.fatigue.messages.join(' ')}` : ''}</p>
+            <p className="mt-1 text-[13px] text-dust">휴식은 타이머의 '세트 시작'으로 기록한 값입니다. ≈ 표시는 기록 간격(세트 수행 시간 포함, 근사값)입니다.{latest.fatigue.messages.length ? ` ${latest.fatigue.messages.join(' ')}` : ''}</p>
           </>)}
         </>)}
       </div>
@@ -257,7 +257,7 @@ const BackoffAnalysis = () => {
           </li>
         ))}
       </ul>
-      <p className="mt-1 text-xs text-dust">자기평가는 설정에서 바꿉니다. 둘 다 중량 계산에는 쓰지 않습니다.</p>
+      <p className="mt-1 text-[13px] text-dust">자기평가는 설정에서 바꿉니다. 둘 다 중량 계산에는 쓰지 않습니다.</p>
     </>
   );
 };
@@ -280,12 +280,12 @@ const ArmRoutineAnalysis = () => {
       <div className="flex flex-wrap gap-1.5">{trends.map((x, n) => <Chip key={x.ability} aria-pressed={n === i} className={cx(n === i && "border border-p15 bg-p15/15")} onClick={() => setI(n)}>{x.ability}</Chip>)}</div>
       <div className="mt-2 rounded-xl bg-steel p-3">
         <div className="text-sm font-bold">{t.name} · {t.rom}</div>
-        {t.points.length === 0 ? <p className="mt-1 text-xs text-dust">기록에 RPE를 넣으면 세션마다 추정 1RM을 계산해 보여 줍니다.</p> : (
+        {t.points.length === 0 ? <p className="mt-1 text-[13px] text-dust">기록에 RPE를 넣으면 세션마다 추정 1RM을 계산해 보여 줍니다.</p> : (
           <>
             <LineChart title={`${t.ability} 추정 1RM`} unit={U(eu)} labels={t.points.map((p) => md(p.date))} series={hasSides
               ? [{ name: '왼팔', color: 'c1', values: t.points.map((p) => (p.L === null ? null : dispNum(p.L, eu))) }, { name: '오른팔', color: 'c2', values: t.points.map((p) => (p.R === null ? null : dispNum(p.R, eu))) }]
               : [{ name: '추정 1RM', color: 'c1', values: t.points.map((p) => (p.both === null ? null : dispNum(p.both, eu))) }]} />
-            <p className="num mt-1 text-xs text-dust">첫 기록 대비 {hasSides ? `왼 ${delta('L')}, 오 ${delta('R')}` : delta('both')}. 세션 최고 세트의 보수적 RTS 추정값입니다.</p>
+            <p className="num mt-1 text-[13px] text-dust">첫 기록 대비 {hasSides ? `왼 ${delta('L')}, 오 ${delta('R')}` : delta('both')}. 세션 최고 세트의 보수적 RTS 추정값입니다.</p>
           </>
         )}
       </div>
@@ -332,7 +332,7 @@ const AccessoryAnalysis = () => {
                 <tr key={i} className="border-t border-rail"><td className="py-1">{i + 1}</td><td className="py-1">{x.weight === null ? '—' : localizeKg(`${x.weight}kg`, eu)}×{x.reps ?? '-'}</td><td className="py-1 text-right">{QUALITY_KO[x.quality as SetQuality]}</td><td className="py-1 text-right">{x.rpe ?? '—'}</td><td className="py-1 text-right">{x.restSeconds == null ? '—' : `${Math.floor(x.restSeconds / 60)}:${String(x.restSeconds % 60).padStart(2, '0')}`}</td></tr>
               ))}</tbody>
             </table>
-            <p className="mt-1 text-xs text-dust">미평가 세트는 정상 수행으로 세지 않습니다. 휴식은 타이머의 '세트 시작'으로 기록한 값만 보여 줍니다.</p>
+            <p className="mt-1 text-[13px] text-dust">미평가 세트는 정상 수행으로 세지 않습니다. 휴식은 타이머의 '세트 시작'으로 기록한 값만 보여 줍니다.</p>
           </div>
         </>
       )}
