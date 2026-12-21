@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>순서 운동 기록</title>
+<meta name="claude:search" content="스쿼트, 벤치, 데드리프트를 A, B, C 순서로 돌리는 파워리프팅 기록 앱입니다. 컨디션을 고르면 싱글 1회와 백오프 세트가 정해지고, 한 화면에 세트 하나씩 기록합니다. 보조운동 메뉴, 팔씨름 메뉴, 랩 PR, 주간 미션과 레벨이 있고 밝은 화면과 어두운 화면을 바꿀 수 있습니다. 운동 로그, 트레이닝 트래커라고도 부릅니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Noto+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* 레이아웃: 한 화면에 동작 하나. 위에 진행 표시, 가운데 큰 입력, 아래 고정 버튼 하나. */
+:root{
+  --bg:#eceff2; --card:#ffffff; --ink:#12161b; --mute:#58626e; --line:#d3d9e0;
+  --acc:#1b4fd6; --accink:#ffffff; --pr:#d4321f; --ok:#12804a;
+  --f-num:"Barlow Condensed","Arial Narrow",sans-serif;
+  --f-body:"Noto Sans KR",system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e1215; --card:#181d22; --ink:#f0f3f6; --mute:#9aa5b1; --line:#2b333b;
+    --acc:#7aa2ff; --accink:#0b1020; --pr:#ff7a68; --ok:#52c98a; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e1215; --card:#181d22; --ink:#f0f3f6; --mute:#9aa5b1; --line:#2b333b;
+  --acc:#7aa2ff; --accink:#0b1020; --pr:#ff7a68; --ok:#52c98a; color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:400 17px/1.5 var(--f-body);-webkit-text-size-adjust:100%}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#app{max-width:480px;margin:0 auto;height:100%;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 16px 6px;min-height:56px}
+.top h1{font:700 18px/1.3 var(--f-body)}
+.ghost{min-height:48px;min-width:48px;padding:0 14px;border-radius:12px;color:var(--mute);font-weight:600}
+.ghost:active{background:var(--line)}
+main{flex:1;overflow-y:auto;padding:8px 16px 24px;display:flex;flex-direction:column;gap:16px}
+.bar{padding:12px 16px calc(env(safe-area-inset-bottom) + 14px);background:var(--bg);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.go{min-height:60px;border-radius:16px;background:var(--ink);color:var(--bg);font-weight:700;font-size:19px;width:100%}
+.go:active{transform:scale(.99)}
+.go[disabled]{opacity:.35}
+.alt{min-height:48px;border-radius:12px;color:var(--mute);font-weight:600;width:100%}
+.card{background:var(--card);border-radius:18px;padding:16px;border:1px solid var(--line)}
+.lbl{color:var(--mute);font-size:15px;font-weight:600}
+.big{font:700 56px/1 var(--f-num);letter-spacing:.01em;font-variant-numeric:tabular-nums}
+.huge{font:700 88px/0.95 var(--f-num);font-variant-numeric:tabular-nums}
+.title{font:700 28px/1.25 var(--f-body);text-wrap:balance}
+.row{display:flex;align-items:center;gap:10px}
+.sp{justify-content:space-between}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.opt{min-height:56px;border-radius:14px;border:2px solid var(--line);background:var(--card);font-weight:700;padding:4px 6px}
+.opt[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.opt[disabled]{opacity:.35}
+.opt small{display:block;font-weight:600;font-size:13px;opacity:.75}
+.chip{white-space:nowrap;flex:none;min-height:44px;padding:0 16px;border-radius:999px;border:2px solid var(--line);font-weight:600;background:var(--card)}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.stp{display:grid;grid-template-columns:72px 1fr 72px;gap:10px;align-items:stretch}
+.sb{min-height:72px;border-radius:16px;background:var(--card);border:2px solid var(--line);font:700 36px/1 var(--f-num)}
+.sb:active{background:var(--line)}
+.sv{display:flex;align-items:baseline;justify-content:center;gap:6px;min-width:0}
+.sv input{width:100%;min-width:0;text-align:center;background:none;border:0;font:700 72px/1 var(--f-num);font-variant-numeric:tabular-nums;padding:0}
+.sv span{font-weight:700;color:var(--mute);font-size:18px}
+.prog{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.prog>i{display:block;height:100%;background:var(--acc);transition:width .25s}
+.slot{display:flex;align-items:center;gap:12px;min-height:64px}
+.slot .nm{flex:1;min-width:0}
+.slot .nm b{display:block;font-size:19px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick{display:flex;flex-direction:column;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.pick button{display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 14px;text-align:left;background:var(--card);border-top:1px solid var(--line);font-weight:600}
+
+.pick button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.armcard{display:flex;flex-direction:column;gap:12px}
+.armlist{display:flex;flex-direction:column;border-radius:14px;border:1px solid var(--line);overflow:hidden}
+.armrow{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border-top:1px solid var(--line)}
+.armrow:first-child{border-top:0}
+.armname{font-size:18px;min-width:0;overflow-wrap:anywhere}
+.gh{padding:10px 14px 4px;font-size:13px;font-weight:700;color:var(--mute);background:var(--bg);text-transform:none}
+.pick em{margin-left:auto;font-style:normal;font-weight:400;font-size:14px;opacity:.7}
+.star{color:var(--acc);font-weight:700}
+.tag{display:inline-block;padding:1px 8px;border-radius:8px;font-size:13px;font-weight:700;background:var(--line);color:var(--ink)}
+.tag.pr{background:var(--pr);color:#fff}
+.ms{display:flex;align-items:center;gap:12px;min-height:48px}
+.dot{width:28px;height:28px;border-radius:50%;border:3px solid var(--line);flex:none;display:grid;place-items:center;font-size:15px;font-weight:700}
+.dot.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.timer{font:700 120px/1 var(--f-num);font-variant-numeric:tabular-nums;text-align:center}
+.center{text-align:center}
+.pr-banner{background:var(--pr);color:#fff;border-radius:16px;padding:14px 16px;font-weight:700;font-size:20px;text-align:center}
+.warn{border:2px solid var(--pr);border-radius:16px;padding:14px 16px;font-weight:600}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:9}
+.modal>div{width:100%;max-width:480px;background:var(--bg);border-radius:22px 22px 0 0;padding:20px 16px calc(env(safe-area-inset-bottom) + 18px);display:flex;flex-direction:column;gap:10px}
+.field{width:100%;min-height:64px;border-radius:14px;border:2px solid var(--line);background:var(--card);padding:0 16px;font:700 32px/1 var(--f-num);text-align:center}
+.bars{display:flex;align-items:flex-end;gap:6px;height:44px}
+.bars i{flex:1;background:var(--line);border-radius:3px 3px 0 0;min-height:4px}
+.bars i.on{background:var(--acc)}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 96px);max-width:448px;margin:0 auto;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:14px;font-weight:600;z-index:10}
+table{width:100%;border-collapse:collapse}
+td{padding:8px 0;border-top:1px solid var(--line);vertical-align:baseline}
+td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app" role="application" aria-label="순서 운동 기록"></div>
+
+<script>
+'use strict';
+/* ───────── 계산 ───────── */
+const R = (n, s) => Math.round(n / s) * s;
+const r1 = (n) => Math.round(n * 100) / 100;
+const pct = (reps, rpe) => 1 / (1 + (reps + 10 - rpe) / 30);          // 반복수와 RPE로 본 최대 중량 비율
+const e1of = (w, r, rpe) => w / pct(r, rpe);
+const topLoad = (base, target) => R(base * pct(1, target) / pct(1, 8), 2.5);  // base = RPE 8 싱글 무게
+const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+
+const FEELS = [
+  { k: 'easy', ko: '쉬움', rpe: 7.5 },
+  { k: 'ok', ko: '적당', rpe: 8 },
+  { k: 'hard', ko: '힘듦', rpe: 8.5 },
+  { k: 'max', ko: '한계', rpe: 9.5 },
+];
+const COND = {
+  good: { ko: '좋음', single: 8.5, sb: [4, 4], su: [3, 3] },
+  norm: { ko: '보통', single: 8, sb: [3, 5], su: [3, 3] },
+  tired: { ko: '피곤', single: 7, sb: [1, 10], su: [2, 3] },
+  test: { ko: '테스트', single: 9, sb: [3, 3], su: [2, 3] },
+};
+const CONDS = ['good', 'norm', 'tired', 'test'];
+const KIND = {
+  A: { name: '스쿼트', lift: 'sq', ex: 'Comp Squat', big: 5 },
+  B: { name: '벤치', lift: 'bp', ex: 'Comp Paused Bench', big: 2.5 },
+  C: { name: '데드', lift: 'su', ex: 'Comp Deadlift', big: 5 },
+};
+const ORDER = ['A', 'B', 'C'];
+const BO_CHOICES = [[3, 3], [4, 4], [4, 5], [3, 5], [2, 8], [1, 10]];
+const boOf = (kind, cond) => (kind === 'C' ? COND[cond].su : COND[cond].sb);
+
+/* 메뉴 칸: heavy 5~8회 x 3, light 12~20회 x 2. 이름 앞의 ~ 는 맨몸 운동(추가 무게 0부터 시작) */
+const mk = (g, low, names) => names.map((n) => { const bw = n.startsWith('~'); return { n: bw ? n.slice(1) : n, low, bw, g }; });
+const LOWER = [
+  ...mk('Squat variations', 1, ['Front Squat', 'Zercher Squat', 'High-bar Squat', 'Pause Squat', 'Box Squat', 'Tempo Squat', 'Goblet Squat']),
+  ...mk('Single leg', 1, ['Bulgarian Split Squat', 'Walking Lunge', 'Reverse Lunge', 'Step-up']),
+  ...mk('Machine', 1, ['Leg Press', 'Hack Squat', 'Pendulum Squat', 'Leg Extension']),
+];
+const HINGE = [
+  ...mk('Hip hinge', 1, ['Romanian Deadlift', 'Stiff-leg Deadlift', 'Good Morning', 'Paused Sumo Deadlift', 'Deficit Deadlift', 'Block Pull', 'Single-leg Romanian Deadlift']),
+  ...mk('Glute and hamstring', 1, ['Barbell Hip Thrust', 'Cable Pull-through', 'Back Extension', 'Seated Leg Curl', 'Lying Leg Curl']),
+];
+const VPULL = [
+  ...mk('Pull-up family', 0, ['~Pull-up', '~Chin-up', '~Neutral-grip Pull-up', '~Wide-grip Pull-up', 'Weighted Pull-up', 'Weighted Chin-up', 'Weighted Neutral-grip Pull-up']),
+  ...mk('Pulldown', 0, ['Lat Pulldown', 'Close-grip Lat Pulldown', 'Neutral-grip Lat Pulldown', 'Underhand Lat Pulldown', 'Single-arm Lat Pulldown', 'Straight-arm Pulldown']),
+];
+const ROW = [
+  ...mk('Barbell row', 0, ['Barbell Row', 'Pendlay Row', 'Yates Row', 'T-bar Row']),
+  ...mk('Dumbbell and cable row', 0, ['One-arm Dumbbell Row', 'Chest-supported Row', 'Seated Cable Row', 'Single-arm Cable Row']),
+  ...mk('Plate-loaded machine', 0, ['Plate-loaded Row', 'Plate-loaded High Row', 'Plate-loaded Low Row']),
+];
+const PRESS = [
+  ...mk('Bench variations', 0, ['Close-grip Bench Press', 'Spoto Press', 'Pin Press', 'Incline Barbell Press', 'Dumbbell Bench Press', 'Incline Dumbbell Press', 'Decline Press']),
+  ...mk('Overhead', 0, ['Overhead Press', 'Push Press', 'Seated Dumbbell Shoulder Press', 'Arnold Press', 'Landmine Press']),
+  ...mk('Dips and machine', 0, ['~Dips', 'Weighted Dips', 'Plate-loaded Chest Press', 'Plate-loaded Incline Press', 'Plate-loaded Shoulder Press']),
+];
+const ARMS_LIGHT = [
+  ...mk('Triceps', 0, ['Triceps Pushdown', 'Rope Pushdown', 'Overhead Triceps Extension', 'Skull Crusher', 'Dumbbell Kickback']),
+  ...mk('Shoulders', 0, ['Lateral Raise', 'Cable Lateral Raise', 'Rear Delt Fly', 'Face Pull', 'Upright Row', 'Front Raise']),
+  ...mk('Biceps', 0, ['Barbell Curl', 'Incline Dumbbell Curl', 'Cable Curl', 'Hammer Curl', 'Preacher Curl', 'Reverse Curl']),
+];
+const CORE = [
+  ...mk('Core', 0, ['~Ab Wheel', 'Cable Crunch', '~Hanging Leg Raise', 'Weighted Sit-up', 'Pallof Press', 'Cable Woodchop', '~Dead Bug', '~Plank']),
+  ...mk('Grip and traps', 0, ['Dumbbell Shrug', 'Barbell Shrug', 'Wrist Curl', 'Reverse Wrist Curl', "Farmer's Carry", '~Dead Hang']),
+  ...mk('Legs and calves', 1, ['Standing Calf Raise', 'Seated Calf Raise', 'Seated Leg Curl', 'Leg Extension', 'Tibialis Raise']),
+];
+const SLOTS = {
+  A: [
+    { id: 'a1', name: 'Lower body', style: 'heavy', list: LOWER },
+    { id: 'a2', name: 'Pull', style: 'heavy', list: [...VPULL, ...ROW] },
+    { id: 'a3', name: 'Finisher', style: 'light', list: [...CORE, ...ARMS_LIGHT] },
+  ],
+  B: [
+    { id: 'b1', name: 'Press', style: 'heavy', list: PRESS },
+    { id: 'b2', name: 'Back', style: 'heavy', list: [...ROW, ...VPULL] },
+    { id: 'b3', name: 'Finisher', style: 'light', list: [...ARMS_LIGHT, ...CORE] },
+  ],
+  C: [
+    { id: 'c1', name: 'Hinge', style: 'heavy', list: HINGE },
+    { id: 'c2', name: 'Pull', style: 'heavy', list: [...VPULL, ...ROW] },
+    { id: 'c3', name: 'Finisher', style: 'light', list: [...CORE, ...ARMS_LIGHT] },
+  ],
+};
+const PULL_SLOTS = ['a2', 'b2', 'c2'];
+/* 팔씨름: 매 세션 뒤 3개. [이름, 방식, 묶음] */
+const aw = (g, k, names) => names.map((n) => ({ n, k, g }));
+const ARMS = [
+  ...aw('Top roll and hook', 'heavy', ['Cupping', 'Cable Cupping', 'Pronation', 'Cable Pronation', 'Rolling Handle', 'Finger Curl']),
+  ...aw('Top roll and hook', 'static', ['Hook Static Hold', 'Cupping Static Hold']),
+  ...aw('Side and back pressure', 'heavy', ['Side Pressure', 'Cable Side Pressure', 'Back Pressure', 'Cable Back Pressure', 'Riser', 'Supination', 'Cable Supination']),
+  ...aw('Side and back pressure', 'static', ['Side Pressure Static Hold', 'Back Pressure Static Hold', 'Pronation Static Hold']),
+  ...aw('Wrist, finger and forearm', 'curl', ['Wrist Curl', 'Reverse Wrist Curl', 'Wrist Roller', 'Radial Deviation', 'Ulnar Deviation', 'Dumbbell Pronation', 'Dumbbell Supination', 'Zottman Curl', 'Reverse Curl']),
+  ...aw('Wrist, finger and forearm', 'static', ['Plate Pinch Hold', 'Dead Hang']),
+  ...aw('Shoulder, upper arm and lat', 'curl', ['Cable Internal Rotation', 'Cable External Rotation', 'Rear Delt Fly', 'Face Pull', 'Straight-arm Pulldown', 'Single-arm Cable Pulldown']),
+  ...aw('Biceps', 'curl', ['Preacher Curl', 'Incline Dumbbell Curl', 'Hammer Curl', 'Cable Curl', 'Barbell Curl', 'Concentration Curl', 'Spider Curl']),
+];
+const ARM_KIND = {
+  heavy: { ko: '무겁게 3~5회', sets: 3, lo: 3, hi: 5 },
+  medium: { ko: '중간 6~8회', sets: 3, lo: 6, hi: 8 },
+  static: { ko: '스태틱 2×10초', sets: 2, lo: 10, hi: 10 },
+  curl: { ko: '3×8~12회', sets: 3, lo: 8, hi: 12 },
+};
+const hashN = (str) => { let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0; return h % 100; };
+/* 주간 챌린지: 그 날 세션 종류에 맞는 것을 무작위로 */
+const CH = {
+  A: [{ id: 'jump', ko: '30초 Jump Squat 최대 반복', unit: '회' }, { id: 'wallsit', ko: 'Wall Sit 최대 시간', unit: '초' }, { id: 'pistol', ko: 'Pistol Squat 최대 반복 (한 다리)', unit: '회' }, { id: 'bwsquat', ko: '1분 Bodyweight Squat 최대 반복', unit: '회' }],
+  B: [{ id: 'pushup', ko: 'Push-up 최대 반복', unit: '회' }, { id: 'dips', ko: 'Dips 최대 반복', unit: '회' }, { id: 'pike', ko: 'Pike Push-up 최대 반복', unit: '회' }, { id: 'closepush', ko: 'Close-grip Push-up 최대 반복', unit: '회' }],
+  C: [{ id: 'pullup', ko: 'Pull-up 최대 반복', unit: '회' }, { id: 'hang', ko: 'Dead Hang 최대 시간', unit: '초' }, { id: 'hlr', ko: 'Hanging Leg Raise 최대 반복', unit: '회' }, { id: 'swing', ko: '1분 Kettlebell Swing 최대 반복', unit: '회' }],
+};
+const CH_ALL = [...CH.A, ...CH.B, ...CH.C, { id: 'wheel', ko: 'Ab Wheel 최대 반복', unit: '회' }];
+const chInfo = (id) => CH_ALL.find((x) => x.id === id) || { id, ko: id, unit: '회' };
+const REST = { single: 180, bo: 150, menu: 90, arm: 60, chal: 0 };
+
+/* ───────── 날짜 ───────── */
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const todayStr = () => iso(new Date());
+const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); };
+const weekStart = (s) => { const d = new Date(s + 'T12:00:00'); return addDays(s, -((d.getDay() + 6) % 7)); };
+const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
+const fmtDate = (s) => { const d = new Date(s + 'T12:00:00'); return `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]})`; };
+const weekNo = (ws) => Math.floor(new Date(ws + 'T12:00:00').getTime() / (7 * 864e5));
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const kg = (n) => (Number.isInteger(n) ? String(n) : String(r1(n)));
+
+/* ───────── 저장 ───────── */
+const S = { cfg: null, sess: [], cur: null, view: 'boot', ui: {} };
+const P = { db: null, uid: null };
+const LS = 'gymlog.v1';
+const lsRead = () => { try { return JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { return null; } };
+const lsWrite = () => { try { localStorage.setItem(LS, JSON.stringify({ cfg: S.cfg, sess: S.sess, cur: S.cur })); } catch (e) { /* 저장소 없음 */ } };
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+const docRef = (k) => P.db.doc('data/users/' + P.uid + '/' + k);
+const dbSet = async (k, obj) => { lsWrite(); if (!P.db) return; try { await docRef(k).set({ _k: k, j: JSON.stringify(obj) }); } catch (e) { toast('서버 저장에 실패했습니다. 이 기기에는 저장됐습니다'); } };
+const dbDel = async (k) => { lsWrite(); if (!P.db) return; try { await docRef(k).delete(); } catch (e) { /* 이미 없음 */ } };
+const saveCfg = () => dbSet('cfg', S.cfg);
+const saveCur = () => (S.cur ? dbSet('cur', S.cur) : dbDel('cur'));
+const saveSess = (s) => dbSet('s-' + s.id, s);
+
+async function initStore() {
+  try {
+    if (window.claude && window.claude.use) {
+      const user = await withTimeout(window.claude.use('user'), 8000);
+      const db = await withTimeout(window.claude.use('db'), 8000);
+      if (user && db) { P.uid = await user.id(); P.db = db; }
+    }
+  } catch (e) { P.db = null; }
+  let cfg = null, cur = null; const sess = []; let fromDb = false;
+  if (P.db) {
+    try {
+      const snap = await withTimeout(P.db.collection('data/users/' + P.uid).get(), 10000);
+      fromDb = true;
+      snap.docs.forEach((d) => {
+        const v = d.data(); if (!v || !v.j) return;
+        const o = JSON.parse(v.j);
+        if (v._k === 'cfg') cfg = o; else if (v._k === 'cur') cur = o; else if (String(v._k).startsWith('s-')) sess.push(o);
+      });
+    } catch (e) { fromDb = false; }
+  }
+  const local = lsRead();
+  if (!fromDb && local) { cfg = local.cfg; cur = local.cur; (local.sess || []).forEach((s) => sess.push(s)); }
+  else if (fromDb && !cfg && local && local.cfg) { cfg = local.cfg; cur = local.cur; sess.length = 0; (local.sess || []).forEach((s) => sess.push(s)); }
+  const fixName = (l) => { if (l.ex === 'Comp Sumo') l.ex = 'Comp Deadlift'; };
+  sess.forEach((x) => (x.log || []).forEach(fixName)); if (cur) (cur.log || []).forEach(fixName);
+  sess.sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id));
+  S.cfg = cfg; S.sess = sess; S.cur = cur;
+  applyTheme();
+  S.view = !S.cfg ? 'setup' : S.cur ? 'home' : 'home';
+  render();
+}
+
+/* ───────── 기록 분석 ───────── */
+const allSets = (upTo) => { // 완료된 세션의 세트 전부
+  const out = [];
+  S.sess.forEach((s) => { if (upTo && s.id === upTo) return; (s.log || []).forEach((l) => out.push({ ...l, date: s.date })); });
+  return out;
+};
+const histOf = (name) => { // 마지막으로 한 날과 그날의 세트
+  let last = null;
+  S.sess.forEach((s) => { const L = (s.log || []).filter((l) => l.ex === name && l.type !== 'bo' && l.type !== 'single'); if (L.length) last = { date: s.date, sets: L }; });
+  return last;
+};
+function prCheck(entry, extra) {
+  const prior = allSets().concat(extra || []).filter((l) => l.ex === entry.ex && l.r > 0 && l.type === entry.type); // 같은 종류끼리만 비교
+  if (!prior.length || entry.r <= 0 || entry.w <= 0) return null;
+  if (entry.type === 'single') { const mx = Math.max(...prior.map((l) => l.w)); return entry.w > mx ? { t: 'single', ko: `싱글 PR ${kg(entry.w)}kg` } : null; }
+  const heavier = prior.filter((l) => l.w >= entry.w);
+  if (!heavier.length) return entry.w > Math.max(...prior.map((l) => l.w)) ? { t: 'weight', ko: `무게 PR ${kg(entry.w)}kg × ${entry.r}` } : null;
+  const best = Math.max(...heavier.map((l) => l.r));
+  if (entry.r > best) return { t: 'lap', ko: `랩 PR ${kg(entry.w)}kg × ${entry.r}회 (전 ${best}회)` };
+  return null;
+}
+
+/* ───────── 미션·레벨 ───────── */
+const inWeek = (s, ws) => s.date >= ws && s.date <= addDays(ws, 6);
+function missionDefs(ws, scale) {
+  const w = weekNo(ws);
+  const sc = (n, cap) => Math.min(cap, Math.round(n * scale));
+  const rot = ['menu_new', 'pull', 'sessions'][w % 3];
+  const list = [{ id: 'singles', ko: '싱글 RPE 8 이상', unit: '번', target: sc(3, 5) }];
+  if (rot === 'menu_new') list.push({ id: 'menu_new', ko: '처음 해 보는 메뉴', unit: '개', target: sc(2, 4) });
+  if (rot === 'pull') list.push({ id: 'pull', ko: '당기기 메뉴 세트', unit: '세트', target: sc(6, 10) });
+  if (rot === 'sessions') list.push({ id: 'sessions', ko: '세션 완료', unit: '번', target: sc(4, 5) });
+  list.push(w % 2 ? { id: 'arm_cup', ko: 'Cupping', unit: '번', target: sc(2, 4) } : { id: 'arm_bp', ko: 'Back Pressure', unit: '번', target: sc(2, 4) });
+  return list;
+}
+function missionProgress(m, ws) {
+  const ss = S.sess.filter((s) => inWeek(s, ws));
+  if (m.id === 'singles') return ss.filter((s) => (s.log || []).some((l) => l.type === 'single' && l.r > 0 && l.rpe >= 8)).length;
+  if (m.id === 'sessions') return ss.length;
+  if (m.id === 'pull') return ss.reduce((n, s) => n + (s.log || []).filter((l) => PULL_SLOTS.includes(l.slot)).length, 0);
+  if (m.id === 'arm_bp') return ss.filter((s) => (s.log || []).some((l) => l.type === 'arm' && l.ex === 'Back Pressure')).length;
+  if (m.id === 'arm_cup') return ss.filter((s) => (s.log || []).some((l) => l.type === 'arm' && l.ex === 'Cupping')).length;
+  if (m.id === 'menu_new') {
+    const before = new Set(); S.sess.filter((s) => s.date < ws).forEach((s) => (s.log || []).forEach((l) => before.add(l.ex)));
+    const now = new Set(); ss.forEach((s) => (s.log || []).forEach((l) => { if (l.type === 'menu' && !before.has(l.ex)) now.add(l.ex); }));
+    return now.size;
+  }
+  return 0;
+}
+const weekDone = (ws, scale) => missionDefs(ws, scale).every((m) => missionProgress(m, ws) >= m.target);
+function scaleFor(ws) { // 전주들을 연속 달성했으면 목표가 20%씩(최대 3번) 올라감
+  let n = 0; let w = addDays(ws, -7);
+  while (n < 3 && S.sess.some((s) => inWeek(s, w)) && weekDone(w, 1)) { n++; w = addDays(w, -7); }
+  return 1 + 0.2 * n;
+}
+function stats() {
+  const weeks = [...new Set(S.sess.map((s) => weekStart(s.date)))];
+  const perfect = weeks.filter((w) => weekDone(w, 1)).length;
+  const missions = weeks.reduce((n, w) => n + missionDefs(w, 1).filter((m) => missionProgress(m, w) >= m.target).length, 0);
+  const prs = S.sess.reduce((n, s) => n + (s.prs || []).length, 0);
+  const ch = Object.values(S.cfg.ch || {}).filter((c) => c.result != null).length;
+  const pts = prs + 3 * missions + 2 * ch + Math.floor(S.sess.length / 5);
+  return { prs, missions, perfect, ch, pts, lv: 1 + Math.floor(pts / 10), into: pts % 10 };
+}
+const BADGES = [
+  ['첫 세션', () => S.sess.length >= 1], ['세션 10회', () => S.sess.length >= 10], ['세션 25회', () => S.sess.length >= 25],
+  ['PR 5개', () => stats().prs >= 5], ['PR 20개', () => stats().prs >= 20], ['미션 전부 달성한 주', () => stats().perfect >= 1],
+  ['챌린지 3번', () => stats().ch >= 3],
+];
+
+/* ───────── 화면 도우미 ───────── */
+const $ = (id) => document.getElementById(id);
+const app = () => $('app');
+let toastTimer;
+function toast(msg) {
+  const old = document.querySelector('.toast'); if (old) old.remove();
+  const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.appendChild(t);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 3200);
+}
+const buzz = (p) => { try { navigator.vibrate && navigator.vibrate(p || 30); } catch (e) { /* 지원 안 함 */ } };
+function applyTheme() { const t = S.cfg && S.cfg.theme; if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme'); }
+const isDark = () => (S.cfg && S.cfg.theme ? S.cfg.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
+const stepper = (id, val, step, unit, label) => `<div class="stp"><button class="sb" data-act="step" data-t="${id}" data-d="${-step}" aria-label="${label} 줄이기">−</button><label class="sv"><input id="${id}" type="number" inputmode="decimal" step="${step}" min="0" value="${kg(val)}" aria-label="${label}"><span>${unit}</span></label><button class="sb" data-act="step" data-t="${id}" data-d="${step}" aria-label="${label} 늘리기">+</button></div>`;
+const feelRow = (sel) => `<div class="grid4" role="group" aria-label="끝난 느낌">${FEELS.map((f) => `<button class="opt" data-act="feel" data-k="${f.k}" aria-pressed="${sel === f.k}">${f.ko}<small>@${f.rpe}</small></button>`).join('')}</div>`;
+const shell = (title, body, bar, left) => `<div class="top"><div class="row">${left || ''}<h1>${title}</h1></div><div class="row"><button class="ghost" data-act="theme" aria-label="화면 밝기 바꾸기">${isDark() ? '밝게' : '어둡게'}</button></div></div><main>${body}</main>${bar ? `<div class="bar">${bar}</div>` : ''}`;
+
+/* ───────── 세션 만들기 ───────── */
+const nextKind = () => S.cfg.next || 'A';
+const testUsed = () => S.sess.some((s) => inWeek(s, weekStart(todayStr())) && s.cond === 'test');
+function menuRec(kind) { // 칸마다 ★ 3개: 가장 오래 안 한 순서(같으면 날짜마다 달라지는 순서)
+  const out = {};
+  SLOTS[kind].forEach((sl) => {
+    const rows = sl.list.map((it) => { const h = histOf(it.n); return { ...it, last: h, score: (h ? Math.min(30, daysBetween(h.date, todayStr())) : 30) + hashN(it.n + todayStr()) / 100 }; });
+    const star = [...rows].sort((a, b) => b.score - a.score).slice(0, 3).map((r) => r.n);
+    out[sl.id] = { rows, star };
+  });
+  return out;
+}
+const ARM_FIXED = ['Top roll and hook', 'Side and back pressure'];
+const ARM_ROTATE = ['Wrist, finger and forearm', 'Shoulder, upper arm and lat', 'Biceps'];
+function armRows() {
+  const rows = ARMS.map((a) => { let last = null; S.sess.forEach((s) => { if ((s.log || []).some((l) => l.type === 'arm' && l.ex === a.n)) last = s.date; }); return { ...a, last, score: (last ? Math.min(30, daysBetween(last, todayStr())) : 30) + hashN(a.n + todayStr()) / 100 }; });
+  // 세 번째 칸의 카테고리: 가장 오래 안 한 것
+  const catLast = (c) => rows.filter((r) => r.g === c && r.last).reduce((m, r) => (r.last > m ? r.last : m), '');
+  const third = [...ARM_ROTATE].sort((x, y) => catLast(x).localeCompare(catLast(y)))[0];
+  const cats = [...ARM_FIXED, third];
+  const best = (c) => rows.filter((r) => r.g === c).sort((x, y) => y.score - x.score)[0];
+  return { rows, cats, best };
+}
+function startDraft(kind, cond) {
+  const rec = menuRec(kind);
+  const picks = {}; SLOTS[kind].forEach((sl) => { picks[sl.id] = rec[sl.id].star[0]; });
+  const ar = armRows();
+  const arm = ar.cats.map((c, i) => { const r = ar.best(c); return { c, n: r.n, k: r.k === 'heavy' ? (i === 0 ? 'heavy' : 'medium') : r.k }; });
+  return { kind, cond, bo: boOf(kind, cond).slice(), picks, arm };
+}
+function buildSession(d) {
+  const kind = d.kind; const base = S.cfg.base[KIND[kind].lift];
+  const menu = SLOTS[kind].filter((sl) => d.picks[sl.id]).map((sl) => {
+    const n = d.picks[sl.id]; const item = sl.list.find((x) => x.n === n); const low = item.low; const heavy = sl.style === 'heavy';
+    const h = histOf(n); let w = 0; let hint = '';
+    if (h) {
+      const top = h.sets.filter((l) => !l.drop); const lw = Math.max(...top.map((l) => l.w));
+      const full = top.length >= (heavy ? 3 : 2) && top.every((l) => l.r >= (heavy ? 8 : 20));
+      w = full ? lw + (low ? 5 : 2.5) : lw; if (full) hint = heavy ? '지난번 3세트 모두 8회였어요. 무게를 올렸습니다' : '지난번 모두 20회였어요. 무게를 올렸습니다';
+    }
+    return { n, slot: sl.id, slotName: sl.name, heavy, sets: heavy ? 3 : 2, lo: heavy ? 5 : 12, hi: heavy ? 8 : 20, w, hint, low, bw: item.bw };
+  });
+  const arm = d.arm.filter((a) => a.n).map((a) => ({ n: a.n, k: a.k, ...ARM_KIND[a.k], w: (() => { let w = 0; S.sess.forEach((s) => (s.log || []).forEach((l) => { if (l.type === 'arm' && l.ex === a.n) w = l.w; })); return w; })() }));
+  const ws = weekStart(todayStr()); const doneCh = (S.cfg.ch || {})[ws]; const cnt = S.sess.filter((x) => inWeek(x, ws)).length;
+  let chal = null; // 이번 주 챌린지는 무작위로 정해진 순번의 세션부터, 그 세션 종류에 맞는 것으로 나옴
+  if (!(doneCh && doneCh.result != null) && cnt >= hashN(ws) % 3) { const pool = CH[kind]; chal = pool[Math.floor(Math.random() * pool.length)]; }
+  const steps = [{ t: 'single' }];
+  for (let i = 0; i < d.bo[0]; i++) steps.push({ t: 'bo', n: i + 1 });
+  menu.forEach((m, mi) => { for (let s = 0; s < m.sets; s++) steps.push({ t: 'menu', mi, s }); });
+  arm.forEach((a, ai) => { for (let s = 0; s < a.sets; s++) steps.push({ t: 'arm', ai, s }); });
+  if (chal) steps.push({ t: 'chal' });
+  return { chal, id: Date.now().toString(36), date: todayStr(), kind, cond: d.cond, bo: d.bo, base, menu, arm, steps, i: 0, log: [], single: null };
+}
+function stepLabel(c, st) {
+  if (st.t === 'single') return { name: KIND[c.kind].ex, sub: `싱글 1회 · 목표 @${COND[c.cond].single}` };
+  if (st.t === 'bo') return { name: KIND[c.kind].ex, sub: `백오프 ${st.n}/${c.bo[0]} · @8` };
+  if (st.t === 'menu') { const m = c.menu[st.mi]; return { name: m.n, sub: st.drop ? '드롭 세트 · 실패 근처까지' : `${m.slotName} · ${st.s + 1}/${m.sets}세트 · ${m.lo}~${m.hi}회` }; }
+  if (st.t === 'chal') return { name: c.chal.ko, sub: '이번 주 챌린지 · 오늘 세션 마무리' };
+  const a = c.arm[st.ai]; return { name: a.n, sub: `팔씨름 · ${st.s + 1}/${a.sets}세트 · ${a.ko}` };
+}
+function stepDefaults(c, st) {
+  const logs = c.log;
+  if (st.t === 'chal') return { w: 0, r: 0 };
+  if (st.t === 'single') { const w = topLoad(c.base, COND[c.cond].single); return { w, r: 1 }; }
+  if (st.t === 'bo') {
+    const reps = c.bo[1]; const prev = [...logs].reverse().find((l) => l.type === 'bo') || (c.single && c.single.r > 0 ? c.single : null);
+    let e1 = prev ? e1of(prev.w, prev.r, prev.rpe) : (c.base / pct(1, 8)) * (c.single && c.single.r === 0 ? 0.95 : 1);
+    if (prev && prev.type === 'bo' && prev.rpe >= 9.5) e1 *= 0.95;
+    return { w: R(e1 * pct(reps, 8), 2.5), r: reps };
+  }
+  if (st.t === 'menu') {
+    const m = c.menu[st.mi]; const prev = [...logs].reverse().find((l) => l.type === 'menu' && l.ex === m.n && !l.drop);
+    if (st.drop) { const last = [...logs].reverse().find((l) => l.ex === m.n); return { w: R((last ? last.w : m.w) * 0.8, 2.5), r: 8 }; }
+    return { w: prev ? prev.w : m.w || (m.bw ? 0 : 20), r: prev ? prev.r : m.lo };
+  }
+  const a = c.arm[st.ai]; const prev = [...logs].reverse().find((l) => l.type === 'arm' && l.ex === a.n);
+  return { w: prev ? prev.w : a.w || 10, r: prev ? prev.r : a.k === 'static' ? 10 : a.lo };
+}
+
+/* ───────── 화면 ───────── */
+function render() {
+  const v = S.view; let html = '';
+  if (v === 'boot') html = shell('순서 운동 기록', '<p class="lbl">불러오는 중</p>');
+  else if (v === 'setup') html = vSetup();
+  else if (v === 'home') html = vHome();
+  else if (v === 'cond') html = vCond();
+  else if (v === 'menu') html = vMenu();
+  else if (v === 'step') html = vStep();
+  else if (v === 'rest') html = vRest();
+  else if (v === 'sum') html = vSum();
+  else if (v === 'board') html = vBoard();
+  app().innerHTML = html + (S.ui.modal ? vModal() : '');
+  const m = document.querySelector('main'); if (m) m.scrollTop = 0;
+  if (v === 'rest') tickRest();
+}
+
+function vSetup() {
+  const f = (id, n) => `<label class="card"><span class="lbl">${n}</span><input class="field" id="${id}" type="number" inputmode="decimal" step="2.5" min="20" placeholder="kg" aria-label="${n} 무게"></label>`;
+  return shell('처음 설정', `<p class="title">RPE 8로 싱글 1회를 할 수 있는 무게를 알려 주세요</p><p class="lbl">앱이 오늘 무게와 백오프 무게를 여기서 계산합니다. 나중에 바꿀 수 있습니다.</p>${f('b-sq', '스쿼트')}${f('b-bp', '벤치 (정지)')}${f('b-su', '데드리프트')}`, '<button class="go" data-act="setup-ok">시작하기</button>');
+}
+
+function vHome() {
+  const ws = weekStart(todayStr()); const k = nextKind(); const c = S.cur;
+  const wkN = S.sess.filter((s) => inWeek(s, ws)).length; const base = S.cfg.base[KIND[k].lift];
+  const defs = missionDefs(ws, scaleFor(ws)); const st = stats();
+  const miss = defs.map((m) => { const p = Math.min(m.target, missionProgress(m, ws)); const on = p >= m.target; return `<div class="ms"><span class="dot${on ? ' on' : ''}" aria-hidden="true">${on ? '✓' : ''}</span><span style="flex:1">${esc(m.ko)} ${m.target}${m.unit}</span><b>${p}/${m.target}</b></div>`; }).join('');
+  const head = c
+    ? `<div class="card"><p class="lbl">진행 중인 세션</p><p class="title">${c.kind} · ${KIND[c.kind].name}</p><p class="lbl">${Math.min(c.i + 1, c.steps.length)} / ${c.steps.length} 단계</p></div>`
+    : `<div class="card"><p class="lbl">${fmtDate(todayStr())} · 이번 주 ${wkN}/5회</p><p class="title">다음은 ${k} · ${KIND[k].name}</p><p class="lbl" style="margin-top:6px">기준 무게(RPE 8 싱글)</p><div class="big">${kg(base)}<span class="lbl"> kg</span></div></div>`;
+  const body = `${head}<div class="card"><div class="row sp"><b>이번 주 미션</b><span class="lbl">Lv ${st.lv}</span></div>${miss}</div><button class="chip" data-act="board" style="align-self:flex-start">기록판 · 레벨 · 챌린지</button>`;
+  const bar = c ? '<button class="go" data-act="resume">이어서 하기</button><button class="alt" data-act="drop-cur">이 세션 버리기</button>' : '<button class="go" data-act="begin">세션 시작</button>';
+  return shell('오늘', body, bar);
+}
+
+function vCond() {
+  const d = S.ui.draft; const [bs, br] = d.bo; const tu = testUsed();
+  const kinds = ORDER.map((k) => `<button class="opt" data-act="kind" data-k="${k}" aria-pressed="${d.kind === k}">${k}<small>${KIND[k].name}${k === nextKind() ? ' · 다음' : ''}</small></button>`).join('');
+  const conds = CONDS.map((k) => `<button class="opt" data-act="cond" data-k="${k}" aria-pressed="${d.cond === k}" ${k === 'test' && tu ? 'disabled' : ''}>${COND[k].ko}</button>`).join('');
+  const bos = d.kind === 'C' ? '' : `<div class="row" style="flex-wrap:wrap">${BO_CHOICES.map(([s, r]) => `<button class="chip" data-act="bo" data-s="${s}" data-r="${r}" aria-pressed="${bs === s && br === r}">${s}×${r}</button>`).join('')}</div>`;
+  const w = topLoad(S.cfg.base[KIND[d.kind].lift], COND[d.cond].single);
+  const body = `<p class="title">오늘 컨디션은 어때요?</p><div class="grid4" role="group" aria-label="컨디션">${conds}</div>
+<div class="card"><p class="lbl">오늘 메인</p><p style="margin-top:4px"><span class="big">${kg(w)}</span> <span class="lbl">kg × 1 @${COND[d.cond].single}</span></p><p style="margin-top:6px"><b>백오프 ${bs}×${br}</b> <span class="lbl">@8</span></p></div>
+${d.kind === 'C' ? '' : `<div><p class="lbl" style="margin-bottom:8px">이번만 백오프 바꾸기</p>${bos}</div>`}
+<div><p class="lbl" style="margin-bottom:8px">세션 종류</p><div class="grid3" role="group" aria-label="세션 종류">${kinds}</div></div>${tu ? '<p class="lbl">테스트는 이번 주에 이미 했습니다</p>' : ''}`;
+  return shell(`${d.kind} · ${KIND[d.kind].name}`, body, '<button class="go" data-act="to-menu">다음: 메뉴 고르기</button>', '<button class="ghost" data-act="home" aria-label="홈으로">←</button>');
+}
+
+function vMenu() {
+  const d = S.ui.draft; const rec = menuRec(d.kind); const ar = armRows(); const open = S.ui.open;
+  const slotHtml = SLOTS[d.kind].map((sl) => {
+    const cur = d.picks[sl.id]; const info = rec[sl.id].rows.find((r) => r.n === cur);
+    const sub = !cur ? '건너뜀' : info && info.last ? `지난번 ${kg(Math.max(...info.last.sets.map((l) => l.w)))}kg · ${daysBetween(info.last.date, todayStr())}일 전` : '처음 하는 운동';
+    let lastG = '';
+    const list = open === sl.id ? `<div class="pick" style="margin-top:10px">${rec[sl.id].rows.map((r) => { const gh = r.g !== lastG ? `<p class="gh">${esc(r.g)}</p>` : ''; lastG = r.g; return `${gh}<button data-act="pick" data-s="${sl.id}" data-n="${esc(r.n)}" aria-pressed="${cur === r.n}">${rec[sl.id].star.includes(r.n) ? '<span class="star" aria-label="추천">★</span>' : ''}${esc(r.n)}<em>${r.last ? daysBetween(r.last.date, todayStr()) + '일 전' : '처음'}</em></button>`; }).join('')}<button data-act="pick" data-s="${sl.id}" data-n="" aria-pressed="${!cur}">이 칸 건너뛰기</button></div>` : '';
+    return `<div class="card"><p class="lbl">${sl.name} · ${sl.style === 'heavy' ? '5~8회 × 3' : '12~20회 × 2'}</p><div class="slot"><div class="nm"><b>${cur ? esc(cur) : '건너뜀'}</b><span class="lbl">${sub}</span></div><button class="chip" data-act="open" data-s="${sl.id}" aria-expanded="${open === sl.id}">${open === sl.id ? '접기' : '바꾸기'}</button></div>${list}</div>`;
+  }).join('');
+  const armBlock = d.arm.map((a, i) => {
+    const isOpen = open === 'arm' + i;
+    const cand = a.n ? ARMS.find((x) => x.n === a.n) : null; const heavy = cand && cand.k === 'heavy';
+    const mode = !a.n ? '' : heavy ? `<div class="row" style="flex-wrap:wrap"><button class="chip" data-act="arm-kind" data-i="${i}" data-k="heavy" aria-pressed="${a.k === 'heavy'}">무겁게 3~5회</button><button class="chip" data-act="arm-kind" data-i="${i}" data-k="medium" aria-pressed="${a.k === 'medium'}">중간 6~8회</button></div>` : `<span class="lbl">${ARM_KIND[a.k].ko}</span>`;
+    const rows = ar.rows.filter((r) => r.g === a.c).sort((x, y) => y.score - x.score);
+    const list = isOpen ? `<div class="pick">${rows.map((r, j) => `<button data-act="arm-pick" data-i="${i}" data-n="${esc(r.n)}" aria-pressed="${a.n === r.n}">${j === 0 ? '<span class="star" aria-label="추천">★</span>' : ''}${esc(r.n)}<em>${r.k === 'static' ? '홀드' : r.last ? daysBetween(r.last, todayStr()) + '일 전' : '처음'}</em></button>`).join('')}<button data-act="arm-pick" data-i="${i}" data-n="" aria-pressed="${!a.n}">이 칸 건너뛰기</button></div>` : '';
+    return `<div class="armrow"><p class="lbl">${esc(a.c)}</p><div class="row sp"><b class="armname">${a.n ? esc(a.n) : '건너뜀'}</b><button class="chip" data-act="open" data-s="arm${i}" aria-expanded="${isOpen}">${isOpen ? '접기' : '바꾸기'}</button></div>${mode}${list}</div>`;
+  }).join('');
+  const arm = `<div class="card armcard"><p class="lbl">팔씨름 · 하루 3개</p><div class="armlist">${armBlock}</div></div>`;
+  return shell('메뉴', slotHtml + arm, `<button class="go" data-act="start">${d.kind} 시작 · 싱글 @${COND[d.cond].single}</button>`, '<button class="ghost" data-act="back-cond" aria-label="이전">←</button>');
+}
+
+function vStep() {
+  const c = S.cur; const st = c.steps[c.i]; const lab = stepLabel(c, st); const df = c.draftStep || (c.draftStep = stepDefaults(c, st));
+  const pct100 = Math.round((c.i / c.steps.length) * 100); const isArm = st.t === 'arm'; const stat = isArm && c.arm[st.ai].k === 'static'; const isCh = st.t === 'chal';
+  const feel = st.t === 'single' || st.t === 'bo' ? feelRow(S.ui.feel || null) : '';
+  const hint = st.t === 'menu' && !st.drop && st.s === 0 && c.menu[st.mi].hint ? `<p class="lbl">${esc(c.menu[st.mi].hint)}</p>` : '';
+  const warn = st.t === 'bo' && st.n > 1 && c.log.length && [...c.log].reverse().find((l) => l.type === 'bo') && [...c.log].reverse().find((l) => l.type === 'bo').rpe >= 9.5 ? '<div class="warn">앞 세트가 한계였어요. 무게를 5% 낮췄습니다. 여기서 끝내도 됩니다.</div>' : '';
+  const body = `<div class="prog" role="progressbar" aria-valuenow="${pct100}" aria-valuemin="0" aria-valuemax="100" aria-label="세션 진행"><i style="width:${pct100}%"></i></div>
+<div><p class="lbl">${esc(lab.sub)}</p><p class="title">${esc(lab.name)}</p></div>${warn}${hint}
+<div class="card" style="display:flex;flex-direction:column;gap:14px">${isCh ? `<p class="lbl">결과</p>${stepper('r', df.r, 1, c.chal.unit, '챌린지 결과')}` : `<p class="lbl">무게</p>${stepper('w', df.w, 2.5, 'kg', '무게')}${st.t === 'single' ? '' : `<p class="lbl">${stat ? '시간' : '반복'}</p>${stepper('r', df.r, 1, stat ? '초' : '회', stat ? '시간' : '반복수')}`}`}</div>
+${feel ? `<div><p class="lbl" style="margin-bottom:8px">끝난 느낌</p>${feel}</div>` : ''}`;
+  const bar = `<button class="go" data-act="rec">${st.t === 'single' ? '싱글 기록' : isCh ? '챌린지 기록' : '세트 기록'}</button>${st.t === 'single' ? '<button class="alt" data-act="miss">못 했어요</button>' : isCh ? '<button class="alt" data-act="skip">오늘은 건너뛰기</button>' : '<button class="alt" data-act="skip">이 세트 건너뛰기</button>'}`;
+  return shell(`${c.kind} · ${KIND[c.kind].name}`, body, bar, '<button class="ghost" data-act="exit" aria-label="세션 나가기">×</button>');
+}
+
+function vRest() {
+  const c = S.cur; const nx = c.steps[c.i]; const lab = nx ? stepLabel(c, nx) : null; const df = nx ? (c.draftStep || (c.draftStep = stepDefaults(c, nx))) : null;
+  const last = c.lastRes || {}; const prevSt = c.steps[c.i - 1];
+  const extra = [];
+  if (last.pr) extra.push(`<div class="pr-banner">${esc(last.pr.ko)}</div>`);
+  if (last.stop) extra.push('<div class="warn">한계 세트였어요. 여기서 끝내도 괜찮습니다.</div>');
+  if (last.light) extra.push('<div class="warn">싱글이 가벼웠어요. 백오프를 1세트 더 해도 좋습니다.</div>');
+  const dropBtn = prevSt && prevSt.t === 'menu' && !prevSt.drop && c.menu[prevSt.mi].heavy && prevSt.s === c.menu[prevSt.mi].sets - 1 && !c.steps.some((s) => s.drop && s.mi === prevSt.mi) ? '<button class="chip" data-act="drop" style="align-self:center">드롭 세트 추가 (−20%)</button>' : '';
+  const addBo = last.light && prevSt && prevSt.t === 'single' ? '<button class="chip" data-act="addbo" style="align-self:center">백오프 1세트 추가</button>' : '';
+  const body = `<p class="lbl center">쉬는 시간</p><div class="timer" id="timer" role="timer" aria-live="off">0:00</div><div class="row" style="justify-content:center"><button class="chip" data-act="plus30">+30초</button><button class="chip" data-act="minus30">−30초</button></div>${extra.join('')}${dropBtn}${addBo}
+${nx ? `<div class="card"><p class="lbl">다음</p><b style="font-size:20px">${esc(lab.name)}</b><p class="lbl">${esc(lab.sub)} · ${kg(df.w)}kg${nx.t === 'single' ? '' : ' × ' + df.r}</p></div>` : ''}`;
+  const bar = nx ? '<button class="go" data-act="next">다음 세트 시작</button><button class="alt" data-act="finish">여기서 세션 끝내기</button>' : '<button class="go" data-act="finish">마무리</button>';
+  return shell('휴식', body, bar);
+}
+
+let restTimer;
+function tickRest() {
+  clearInterval(restTimer);
+  const upd = () => { const el = $('timer'); if (!el) { clearInterval(restTimer); return; } const left = Math.max(0, Math.ceil((S.cur.restUntil - Date.now()) / 1000)); el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; if (left === 0 && !S.ui.buzzed) { S.ui.buzzed = true; buzz([200, 100, 200]); } };
+  upd(); restTimer = setInterval(upd, 250);
+}
+
+function summarize(c) {
+  const k = KIND[c.kind]; const base = c.base; const single = c.single; const bos = c.log.filter((l) => l.type === 'bo' && l.r > 0);
+  let next = base; let why = '';
+  if (single && single.r === 0) { next = R(base * 0.95, 2.5); why = '싱글을 못 해서 5% 낮춥니다'; }
+  else {
+    const eq = []; if (single) eq.push(e1of(single.w, single.r, single.rpe) * pct(1, 8)); if (bos.length) eq.push(mean(bos.map((b) => e1of(b.w, b.r, b.rpe) * pct(1, 8))));
+    if (eq.length) {
+      const e = mean(eq);
+      if (e >= base) { next = Math.min(R(e, 2.5), base + k.big); why = next > base ? `기준 무게를 ${kg(next - base)}kg 올립니다` : '기준 무게를 유지합니다'; }
+      else if (e >= base * 0.97) { next = base; why = '기준 무게를 유지합니다'; }
+      else { next = Math.max(R(e, 2.5), R(base * 0.95, 2.5)); why = '무거웠어요. 기준 무게를 조금 낮춥니다'; }
+    }
+  }
+  return { next, why };
+}
+
+function vSum() {
+  const s = S.ui.done; const dif = s.next - s.base;
+  const prs = (s.prs || []).map((p) => `<tr><td>${esc(p.ex)}</td><td><span class="tag pr">${esc(p.ko)}</span></td></tr>`).join('');
+  const ws = weekStart(s.date); const defs = missionDefs(ws, scaleFor(ws)); const st = stats();
+  const miss = defs.map((m) => { const p = Math.min(m.target, missionProgress(m, ws)); return `<div class="ms"><span class="dot${p >= m.target ? ' on' : ''}" aria-hidden="true">${p >= m.target ? '✓' : ''}</span><span style="flex:1">${esc(m.ko)}</span><b>${p}/${m.target}</b></div>`; }).join('');
+  const body = `<p class="title">수고했어요. ${s.kind} · ${KIND[s.kind].name} 끝</p>
+<div class="card"><p class="lbl">${KIND[s.kind].name} 기준 무게</p><p><span class="big">${kg(s.next)}</span> <span class="lbl">kg ${dif > 0 ? '(+' + kg(dif) + ')' : dif < 0 ? '(' + kg(dif) + ')' : '(유지)'}</span></p><p class="lbl">${esc(s.why)}</p></div>
+${prs ? `<div class="card"><b>이번 PR</b><table>${prs}</table></div>` : ''}
+<div class="card"><b>이번 주 미션</b>${miss}</div><div class="card"><div class="row sp"><b>Lv ${st.lv}</b><span class="lbl">다음 레벨까지 ${10 - st.into}점</span></div><div class="prog" style="margin-top:8px"><i style="width:${st.into * 10}%"></i></div></div>`;
+  return shell('완료', body, '<button class="go" data-act="home">홈으로</button>');
+}
+
+function vBoard() {
+  const ws = weekStart(todayStr()); const st = stats(); const done = (S.cfg.ch || {})[ws];
+  const defs = missionDefs(ws, scaleFor(ws));
+  const miss = defs.map((m) => { const p = Math.min(m.target, missionProgress(m, ws)); return `<div class="ms"><span class="dot${p >= m.target ? ' on' : ''}" aria-hidden="true">${p >= m.target ? '✓' : ''}</span><span style="flex:1">${esc(m.ko)} ${m.target}${m.unit}</span><b>${p}/${m.target}</b></div>`; }).join('');
+  const sets = allSets().filter((l) => l.r > 0 && l.w > 0); const byEx = {};
+  sets.forEach((l) => { (byEx[l.ex] = byEx[l.ex] || {}); const key = l.w; byEx[l.ex][key] = Math.max(byEx[l.ex][key] || 0, l.r); });
+  const lap = Object.entries(byEx).map(([ex, m]) => ({ ex, top: Object.entries(m).map(([w, r]) => [+w, r]).sort((a, b) => b[0] - a[0]).slice(0, 3) })).sort((a, b) => b.top[0][0] - a.top[0][0]).slice(0, 12)
+    .map((e) => `<tr><td>${esc(e.ex)}</td><td>${e.top.map(([w, r]) => `${kg(w)}×${r}`).join(' · ')}</td></tr>`).join('');
+  const recent = S.sess.flatMap((s) => (s.prs || []).map((p) => ({ ...p, date: s.date }))).slice(-5).reverse().map((p) => `<tr><td>${fmtDate(p.date)} ${esc(p.ex)}</td><td>${esc(p.ko)}</td></tr>`).join('');
+  const badges = BADGES.map(([n, f]) => `<span class="tag" style="${f() ? 'background:var(--ok);color:#fff' : 'opacity:.5'}">${esc(n)}</span>`).join(' ');
+  const b = S.cfg.base;
+  const body = `<div class="card"><div class="row sp"><b style="font-size:22px">Lv ${st.lv}</b><span class="lbl">${st.pts}점</span></div><div class="prog" style="margin:8px 0"><i style="width:${st.into * 10}%"></i></div><p class="lbl">PR ${st.prs} · 미션 ${st.missions} · 챌린지 ${st.ch} · 세션 ${S.sess.length}</p></div>
+<div class="card"><b>이번 주 미션</b>${miss}</div>
+<div class="card"><b>주간 챌린지</b>${done && done.result != null ? `<p style="margin:4px 0 8px">${esc(chInfo(done.id).ko)}</p><p><span class="big">${done.result}</span> <span class="lbl">${chInfo(done.id).unit} 기록함</span></p>` : '<p class="lbl" style="margin-top:4px">이번 주 세션 중 하나에서 그 세션 종류에 맞는 챌린지가 무작위로 나옵니다. 세션 마지막에 한 번 기록하면 끝납니다.</p>'}</div>
+<div class="card"><b>랩 기록판</b>${lap ? `<table>${lap}</table>` : '<p class="lbl">세션을 기록하면 운동별 최고 반복이 쌓입니다</p>'}</div>
+${recent ? `<div class="card"><b>최근 PR</b><table>${recent}</table></div>` : ''}
+<div class="card"><b>배지</b><div class="row" style="flex-wrap:wrap;margin-top:8px">${badges}</div></div>
+<div class="card" style="display:flex;flex-direction:column;gap:12px"><b>기준 무게 고치기 (RPE 8 싱글)</b><div class="grid3">${['sq', 'bp', 'su'].map((k, i) => `<label class="lbl">${['스쿼트', '벤치', '데드'][i]}<input class="field" id="e-${k}" type="number" inputmode="decimal" step="2.5" value="${kg(b[k])}" aria-label="${['스쿼트', '벤치', '데드'][i]} 기준 무게" style="font-size:26px"></label>`).join('')}</div><button class="chip" data-act="base-save">저장</button><button class="chip" data-act="copy">기록 복사 (JSON)</button></div>`;
+  return shell('기록판', body, '', '<button class="ghost" data-act="home" aria-label="홈으로">←</button>');
+}
+
+function vModal() {
+  const m = S.ui.modal;
+  if (m === 'exit') return '<div class="modal" role="dialog" aria-modal="true" aria-label="세션 나가기"><div><p class="title" style="font-size:22px">세션을 어떻게 할까요?</p><button class="go" data-act="finish">여기까지 저장하고 끝내기</button><button class="alt" data-act="modal-close">계속하기</button><button class="alt" data-act="drop-cur" style="color:var(--pr)">기록 버리기</button></div></div>';
+  return '';
+}
+
+/* ───────── 동작 ───────── */
+function readNum(id, def) { const el = $(id); const v = el ? parseFloat(el.value) : NaN; return Number.isFinite(v) && v >= 0 ? v : def; }
+function recordStep(miss) {
+  const c = S.cur; const st = c.steps[c.i];
+  if (st.t === 'chal') {
+    const v = Math.round(readNum('r', -1)); if (v < 0) { toast('결과를 입력해 주세요'); return; }
+    const ws = weekStart(todayStr()); S.cfg.ch = S.cfg.ch || {}; S.cfg.ch[ws] = { id: c.chal.id, result: v, at: todayStr() }; saveCfg(); c.chalResult = v; c.draftStep = null; buzz([40, 40, 40]); advance(0); return;
+  } const lab = stepLabel(c, st); const w = readNum('w', 0); const r = st.t === 'single' ? (miss ? 0 : 1) : Math.round(readNum('r', 0));
+  const feelK = S.ui.feel; const f = FEELS.find((x) => x.k === feelK);
+  if ((st.t === 'single' || st.t === 'bo') && !miss && !f) { toast('끝난 느낌을 먼저 골라 주세요'); return; }
+  const e = { ex: st.t === 'menu' ? c.menu[st.mi].n : st.t === 'arm' ? c.arm[st.ai].n : KIND[c.kind].ex, type: st.t === 'bo' ? 'bo' : st.t, w, r };
+  if (st.t === 'single' || st.t === 'bo') e.rpe = miss ? 10 : f.rpe;
+  if (st.t === 'menu') { e.slot = c.menu[st.mi].slot; if (st.drop) e.drop = 1; }
+  void lab;
+  const pr = miss ? null : prCheck(e, c.log);
+  if (pr) { e.pr = pr; buzz([40, 40, 40]); }
+  c.log.push(e); if (st.t === 'single') c.single = e;
+  c.lastRes = { pr, stop: st.t === 'bo' && e.rpe >= 9.5 && c.i < c.steps.length - 1, light: st.t === 'single' && !miss && e.rpe <= 7.5 };
+  S.ui.feel = null; S.ui.buzzed = false; c.draftStep = null;
+  advance(REST[st.t === 'bo' ? 'bo' : st.t] || 90);
+}
+function advance(restSec) {
+  const c = S.cur; c.i += 1;
+  c.restUntil = Date.now() + (restSec || 60) * 1000;
+  saveCur();
+  S.view = 'rest'; if (c.i >= c.steps.length) c.restUntil = 0;
+  if (c.i >= c.steps.length) { finishSession(); return; }
+  render();
+}
+function finishSession() {
+  const c = S.cur; clearInterval(restTimer);
+  if (!c.log.length) { S.cur = null; saveCur(); S.view = 'home'; render(); return; }
+  const { next, why } = summarize(c);
+  const prs = c.log.filter((l) => l.pr).map((l) => ({ ex: l.ex, t: l.pr.t, ko: l.pr.ko }));
+  const sess = { id: c.id, date: c.date, kind: c.kind, cond: c.cond, bo: c.bo, base: c.base, next, log: c.log.map((l) => { const o = { ...l }; delete o.pr; return o; }), prs };
+  S.sess.push(sess); S.cfg.base[KIND[c.kind].lift] = next; S.cfg.next = ORDER[(ORDER.indexOf(c.kind) + 1) % 3];
+  S.cur = null; saveSess(sess); saveCfg(); saveCur();
+  S.ui.done = { ...sess, why }; S.view = 'sum'; S.ui.modal = null; render();
+}
+
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act; const d = S.ui.draft;
+  if (a === 'theme') { S.cfg = S.cfg || {}; S.cfg.theme = isDark() ? 'light' : 'dark'; applyTheme(); if (S.cfg.base) saveCfg(); render(); }
+  else if (a === 'step') { const el = $(b.dataset.t); const v = Math.max(0, r1((parseFloat(el.value) || 0) + parseFloat(b.dataset.d))); el.value = kg(v); }
+  else if (a === 'feel') { S.ui.feel = b.dataset.k; document.querySelectorAll('[data-act="feel"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); }
+  else if (a === 'setup-ok') {
+    const v = { sq: readNum('b-sq', 0), bp: readNum('b-bp', 0), su: readNum('b-su', 0) };
+    if (!v.sq || !v.bp || !v.su) { toast('세 종목 무게를 모두 입력해 주세요'); return; }
+    S.cfg = { v: 1, base: v, next: 'A', ch: {}, theme: (S.cfg && S.cfg.theme) || null }; saveCfg(); S.view = 'home'; render();
+  }
+  else if (a === 'home') { S.view = 'home'; S.ui.modal = null; render(); }
+  else if (a === 'board') { S.view = 'board'; render(); }
+  else if (a === 'begin') { S.ui.draft = startDraft(nextKind(), 'norm'); S.view = 'cond'; render(); }
+  else if (a === 'resume') { S.view = S.cur.restUntil && Date.now() < S.cur.restUntil + 1 && S.cur.log.length ? 'rest' : 'step'; render(); }
+  else if (a === 'drop-cur') { S.cur = null; S.ui.modal = null; saveCur(); S.view = 'home'; render(); }
+  else if (a === 'kind') { S.ui.draft = startDraft(b.dataset.k, d.cond === 'test' && testUsed() ? 'norm' : d.cond); render(); }
+  else if (a === 'cond') { d.cond = b.dataset.k; d.bo = boOf(d.kind, d.cond).slice(); render(); }
+  else if (a === 'bo') { d.bo = [+b.dataset.s, +b.dataset.r]; render(); }
+  else if (a === 'to-menu') { S.ui.open = null; S.view = 'menu'; render(); }
+  else if (a === 'back-cond') { S.view = 'cond'; render(); }
+  else if (a === 'open') { S.ui.open = S.ui.open === b.dataset.s ? null : b.dataset.s; render(); }
+  else if (a === 'pick') { d.picks[b.dataset.s] = b.dataset.n || null; S.ui.open = null; render(); }
+  else if (a === 'arm-kind') { const x = d.arm[+b.dataset.i]; if (x) x.k = b.dataset.k; render(); }
+  else if (a === 'arm-pick') {
+    const i = +b.dataset.i; const n = b.dataset.n; const x = d.arm[i];
+    if (!n) { x.n = null; } else { const k = ARMS.find((y) => y.n === n).k; x.n = n; x.k = k === 'heavy' ? (x.k === 'heavy' || x.k === 'medium' ? x.k : 'heavy') : k; }
+    S.ui.open = null; render();
+  }
+  else if (a === 'start') { S.cur = buildSession(d); S.ui.feel = null; S.ui.open = null; saveCur(); S.view = 'step'; render(); }
+  else if (a === 'rec') recordStep(false);
+  else if (a === 'miss') recordStep(true);
+  else if (a === 'skip') { const c = S.cur; c.draftStep = null; S.ui.feel = null; c.i += 1; saveCur(); if (c.i >= c.steps.length) finishSession(); else render(); }
+  else if (a === 'next') { S.cur.draftStep = null; S.view = 'step'; S.ui.buzzed = false; render(); }
+  else if (a === 'plus30') { S.cur.restUntil = Math.max(Date.now(), S.cur.restUntil) + 30000; saveCur(); tickRest(); }
+  else if (a === 'minus30') { S.cur.restUntil = Math.max(Date.now(), S.cur.restUntil - 30000); saveCur(); tickRest(); }
+  else if (a === 'exit') { S.ui.modal = 'exit'; render(); }
+  else if (a === 'modal-close') { S.ui.modal = null; render(); }
+  else if (a === 'finish') { S.ui.modal = null; finishSession(); }
+  else if (a === 'drop') { const c = S.cur; const pv = c.steps[c.i - 1]; c.steps.splice(c.i, 0, { t: 'menu', mi: pv.mi, s: pv.s + 1, drop: 1 }); c.draftStep = null; S.view = 'rest'; saveCur(); render(); }
+  else if (a === 'addbo') { const c = S.cur; const idx = c.steps.map((s) => s.t).lastIndexOf('bo'); c.steps.splice(idx + 1, 0, { t: 'bo', n: c.bo[0] + 1, extra: 1 }); c.bo = [c.bo[0] + 1, c.bo[1]]; c.draftStep = null; saveCur(); render(); }
+  else if (a === 'base-save') { const v = { sq: readNum('e-sq', 0), bp: readNum('e-bp', 0), su: readNum('e-su', 0) }; if (!v.sq || !v.bp || !v.su) { toast('세 종목 무게를 확인해 주세요'); return; } S.cfg.base = v; saveCfg(); toast('기준 무게를 저장했습니다'); }
+  else if (a === 'copy') { const txt = JSON.stringify({ cfg: S.cfg, sessions: S.sess }); try { navigator.clipboard.writeText(txt).then(() => toast('기록을 복사했습니다'), () => toast('복사하지 못했습니다')); } catch (e) { toast('복사하지 못했습니다'); } }
+});
+
+initStore();
+</script>
+</body>
+</html>

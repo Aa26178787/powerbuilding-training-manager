@@ -12,7 +12,7 @@ const files = [];
 const walk = (dir) => {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
-    if (statSync(p).isDirectory()) walk(p);
+    if (statSync(p).isDirectory()) { if (name !== 'gymlog') walk(p); } // gymlog는 별도 앱이라 사전 캐시에서 제외
     else if (ALLOW.test(name) && name !== 'sw.js' && !RUNTIME_ONLY.test(name)) files.push(relative(dist, p).replaceAll('\\', '/'));
   }
 };
@@ -39,6 +39,7 @@ const fromNetwork = (req) => new Promise((resolve, reject) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname.includes('/gymlog/')) return; // 별도 앱은 서비스 워커가 건드리지 않는다
   if (e.request.mode === 'navigate') {
     e.respondWith(fromNetwork(e.request).then((res) => {
       const copy = res.clone(); caches.open(CACHE).then((c) => c.put('./', copy)).catch(() => undefined);
