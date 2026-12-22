@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>순서 운동 기록</title>
-<meta name="claude:search" content="스쿼트, 벤치, 데드리프트를 A, B, C 순서로 돌리는 파워리프팅 기록 앱입니다. 컨디션을 고르면 싱글 1회와 백오프 세트가 정해지고, 한 화면에 세트 하나씩 기록합니다. 보조운동 메뉴, 팔씨름 메뉴, 랩 PR, 주간 미션과 레벨이 있고 밝은 화면과 어두운 화면을 바꿀 수 있습니다. 운동 로그, 트레이닝 트래커라고도 부릅니다.">
+<meta name="claude:search" content="스쿼트, 벤치, 데드리프트를 A, B, C 순서로 돌리는 파워리프팅 기록 앱입니다. 시간, 컨디션, 수면을 고르면 헤비 메인과 볼륨 슬롯, 보조운동이 정해지고, 한 화면에 세트 하나씩 기록합니다. 추정 1RM 그래프, 체중, 줄자, 팔씨름 메뉴, 랩 PR, 주간 미션이 있고 밝은 화면과 어두운 화면을 바꿀 수 있습니다. 운동 로그, 트레이닝 트래커라고도 부릅니다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Noto+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
@@ -126,10 +126,10 @@ const FEELS = [
   { k: 'max', ko: '한계', rpe: 9.5 },
 ];
 const COND = {
-  good: { ko: '좋음', single: 8.5, sb: [4, 4], su: [3, 3] },
-  norm: { ko: '보통', single: 8, sb: [3, 5], su: [3, 3] },
-  tired: { ko: '피곤', single: 7, sb: [1, 10], su: [2, 3] },
-  test: { ko: '테스트', single: 9, sb: [3, 3], su: [2, 3] },
+  good: { ko: '좋음', single: 9, sb: [4, 4], su: [3, 3] },
+  norm: { ko: '보통', single: 9, sb: [3, 5], su: [3, 3] },
+  tired: { ko: '피곤', single: 8, sb: [1, 10], su: [2, 3] },
+  test: { ko: '테스트', single: 9.5, sb: [3, 3], su: [2, 3] },
 };
 const CONDS = ['good', 'norm', 'tired', 'test'];
 const KIND = {
@@ -139,7 +139,8 @@ const KIND = {
   D: { name: '친업', lift: 'ch', ex: 'Weighted Chin-up', rep: true },   // 스트릿리프팅: 추가 무게 + 반복수 중심
   E: { name: '딥스', lift: 'dp', ex: 'Weighted Dips', rep: true },
 };
-const ORDER = ['A', 'B', 'C', 'D', 'E'];
+const ORDER = ['B', 'A', 'C', 'D', 'E']; // 월 벤치, 화 스쿼트, 수 데드, 목 친업, 금 딥스
+const rpeT = (d) => (KIND[d.kind].rep ? 0 : COND[d.cond].single - (d.sleep === 'lt6' ? 1 : 0)); // 수면 6시간 미만이면 싱글 목표 RPE 1 낮춤
 const REP = { lo: 3, hi: 5, step: 2.5 };
 const REPC = { good: { sets: 4 }, norm: { sets: 3 }, tired: { sets: 2 }, test: { sets: 3, amrap: true } };
 const BO_CHOICES = [[3, 3], [4, 4], [4, 5], [3, 5], [2, 8], [1, 10]];
@@ -182,38 +183,53 @@ const CORE = [
   ...mk('Grip and traps', 0, ['Dumbbell Shrug', 'Barbell Shrug', 'Wrist Curl', 'Reverse Wrist Curl', "Farmer's Carry", '~Dead Hang']),
   ...mk('Legs and calves', 1, ['Standing Calf Raise', 'Seated Calf Raise', 'Seated Leg Curl', 'Leg Extension', 'Tibialis Raise']),
 ];
-const SLOTS = {
-  A: [
-    { id: 'a1', name: 'Lower body', style: 'heavy', list: LOWER },
-    { id: 'a2', name: 'Pull', style: 'heavy', list: [...VPULL, ...ROW] },
-    { id: 'a3', name: 'Finisher', style: 'light', list: [...CORE, ...ARMS_LIGHT] },
-  ],
-  B: [
-    { id: 'b1', name: 'Press', style: 'heavy', list: PRESS },
-    { id: 'b2', name: 'Back', style: 'heavy', list: [...ROW, ...VPULL] },
-    { id: 'b3', name: 'Finisher', style: 'light', list: [...ARMS_LIGHT, ...CORE] },
-  ],
-  C: [
-    { id: 'c1', name: 'Hinge', style: 'heavy', list: HINGE },
-    { id: 'c2', name: 'Pull', style: 'heavy', list: [...VPULL, ...ROW] },
-    { id: 'c3', name: 'Finisher', style: 'light', list: [...CORE, ...ARMS_LIGHT] },
-  ],
+/* 세션 구성: 슬롯 1 헤비 메인 + 슬롯 2 볼륨 + 고정 보조. 길이(짧게/보통/여유)에 따라 들어가는 칸이 달라짐 */
+const LENS = { short: { ko: '짧게', sub: '35~40분', arm: 0 }, norm: { ko: '보통', sub: '약 60분', arm: 1 }, long: { ko: '여유', sub: '75~90분', arm: 2 } };
+const LEN_KEYS = ['short', 'norm', 'long'];
+const SH_LIST = mk('Side and rear delt', 0, ['Lateral Raise', 'Cable Lateral Raise', 'Rear Delt Fly', 'Face Pull']);
+const BI_LIST = mk('Biceps and forearm', 0, ['Hammer Curl', 'Reverse Curl', 'Wrist Curl', 'Reverse Wrist Curl', 'Cable Curl', 'Incline Dumbbell Curl', 'Barbell Curl', 'Preacher Curl']);
+const TRI_LIST = mk('Triceps', 0, ['Rope Pushdown', 'Triceps Pushdown', 'Overhead Cable Extension', 'Overhead Triceps Extension', 'Skull Crusher']);
+const CHEST_ACC = mk('Chest', 0, ['Cable Fly (Low-to-High)', 'Cable Fly', 'Pec Deck', 'Incline Dumbbell Fly']);
+const BACK_ACC = [...mk('Row', 0, ['Barbell Row', 'Seated Cable Row', 'Chest-supported Row', 'T-bar Row']), ...mk('Pulldown', 0, ['Lat Pulldown', 'Close-grip Lat Pulldown', 'Neutral-grip Lat Pulldown', 'Straight-arm Pulldown'])];
+const CORE_ACC = mk('Core', 0, ['~Hanging Leg Raise', 'Cable Crunch', '~Ab Wheel', 'Pallof Press']);
+const LEG_ACC = mk('Leg', 1, ['Leg Extension', 'Leg Press', 'Seated Leg Curl']);
+const RDL_ACC = mk('Hip hinge', 1, ['Romanian Deadlift', 'Stiff-leg Deadlift', 'Good Morning']);
+const SHP_ACC = mk('Overhead', 0, ['Seated Dumbbell Shoulder Press', 'Arnold Press', 'Landmine Press']);
+const ROWSET = new Set(BACK_ACC.filter((x) => x.g === 'Row').map((x) => x.n).concat(ROW.map((x) => x.n)));
+const PULLSET = new Set([...VPULL, ...ROW, ...BACK_ACC].map((x) => x.n));
+/* 볼륨 슬롯: from = 시작 무게를 잡는 기준 종목, frac = 그 기준 무게의 비율. defs = 블록마다 돌려 쓰는 기본 변형 */
+const VOL = {
+  B: { name: 'Chin-up 볼륨', lo: 6, hi: 8, note: 'RIR 1~2', from: 'D', frac: 0.6, defs: ['Weighted Neutral-grip Pull-up', 'Weighted Chin-up'], list: mk('Neutral and chin-up', 0, ['Weighted Neutral-grip Pull-up', 'Weighted Chin-up', '~Neutral-grip Pull-up', '~Chin-up', 'Weighted Pull-up']) },
+  A: { name: 'Dips 볼륨', lo: 6, hi: 8, note: 'RIR 2', from: 'E', frac: 0.8, defs: ['Weighted Dips'], list: mk('Dips', 0, ['Weighted Dips', '~Dips', 'Plate-loaded Chest Press']) },
+  C: { name: 'Bench 변형 볼륨', lo: 5, hi: 8, note: 'RIR 1~2', from: 'B', frac: 0.75, defs: ['Spoto Press', 'Larsen Press'], list: mk('Bench variations', 0, ['Spoto Press', 'Larsen Press', 'Pin Press', 'Close-grip Bench Press', 'Incline Barbell Press']) },
+  D: { name: 'Pause Squat 볼륨', lo: 5, hi: 6, note: 'RIR 1~2', from: 'A', frac: 0.7, defs: ['Pause Squat', 'Box Squat'], list: mk('Squat variations', 1, ['Pause Squat', 'Box Squat', 'Safety Bar Squat', 'Front Squat', 'Tempo Squat']) },
+  E: { name: 'Incline 볼륨', lo: 8, hi: 10, note: 'RIR 1~2', from: 'B', frac: 0.3, defs: ['Incline Dumbbell Press', 'Incline Barbell Press'], list: mk('Incline and press', 0, ['Incline Dumbbell Press', 'Incline Barbell Press', 'Dumbbell Bench Press', 'Plate-loaded Incline Press']) },
 };
-const OVERHEAD = PRESS.filter((x) => x.g === 'Overhead');
-const BENCHV = PRESS.filter((x) => x.g === 'Bench variations');
-const PRESSMACH = PRESS.filter((x) => x.g === 'Dips and machine' && !/Dips/.test(x.n));
-const PULLDOWN = VPULL.filter((x) => x.g === 'Pulldown');
-SLOTS.D = [
-  { id: 'd1', name: 'Row', style: 'heavy', list: [...ROW, ...PULLDOWN] },
-  { id: 'd2', name: 'Press', style: 'heavy', list: [...OVERHEAD, ...BENCHV] },
-  { id: 'd3', name: 'Finisher', style: 'light', list: [...ARMS_LIGHT, ...CORE] },
-];
-SLOTS.E = [
-  { id: 'e1', name: 'Press', style: 'heavy', list: [...BENCHV, ...OVERHEAD, ...PRESSMACH] },
-  { id: 'e2', name: 'Back', style: 'heavy', list: [...ROW, ...PULLDOWN] },
-  { id: 'e3', name: 'Finisher', style: 'light', list: [...ARMS_LIGHT, ...CORE] },
-];
-const PULL_SLOTS = ['a2', 'b2', 'c2', 'd1', 'e2'];
+const blockN = () => (S.cfg && S.cfg.block ? S.cfg.block.n : 0);
+const weekHas = (cat, ws) => S.sess.filter((s) => inWeek(s, ws) && (s.log || []).some((l) => l.cat === cat)).length;
+function slotsFor(kind, len) {
+  const ws = weekStart(todayStr()); const v = VOL[kind]; const tri = kind === 'A' || kind === 'D';
+  const mkI = (o) => ({ style: 'light', sets: 2, lo: 12, hi: 20, rest: 75, comp: false, note: '실패까지 가능', def: null, ...o });
+  const vol = { id: 'vol', name: v.name, cat: 'vol', style: 'vol', sets: 3, lo: v.lo, hi: v.hi, rest: 150, comp: true, note: v.note, list: v.list, def: v.defs[blockN() % v.defs.length] };
+  const sh = mkI({ id: 'sh', name: '어깨 측면·후면', cat: 'sh', list: SH_LIST });
+  const triS = (id, def) => mkI({ id, name: '삼두', cat: 'arm', sets: 3, lo: 8, hi: 12, list: TRI_LIST, def });
+  const biS = (id) => mkI({ id, name: '이두·전완', cat: 'arm', sets: 3, lo: 8, hi: 12, list: BI_LIST });
+  const arm = tri ? triS('arm', kind === 'A' ? 'Rope Pushdown' : 'Overhead Cable Extension') : biS('arm');
+  const arm2 = tri ? biS('arm2') : triS('arm2', null);
+  const x1 = kind === 'C' ? mkI({ id: 'x1', name: '가슴 보조', cat: 'chest', sets: 3, lo: 10, hi: 15, list: CHEST_ACC, def: 'Cable Fly (Low-to-High)' })
+    : kind === 'D' ? mkI({ id: 'x1', name: '가벼운 어깨 프레스', cat: 'press', lo: 8, hi: 12, list: SHP_ACC, def: 'Seated Dumbbell Shoulder Press', note: '가볍게, RIR 3 이상' }) : null;
+  const weekRow = S.sess.some((s) => inWeek(s, ws) && (s.log || []).some((l) => ROWSET.has(l.ex)));
+  const need = [
+    { t: 2 - weekHas('back', ws), s: mkI({ id: 'back', name: '등 보조', cat: 'back', sets: 3, lo: 8, hi: 12, list: BACK_ACC, def: weekRow ? 'Lat Pulldown' : 'Seated Cable Row' }) },
+    { t: 2 - weekHas('core', ws), s: mkI({ id: 'core', name: '코어', cat: 'core', lo: 10, hi: 15, list: CORE_ACC }) },
+    { t: 2 - weekHas('leg', ws), s: mkI({ id: 'leg', name: 'Leg Extension', cat: 'leg', sets: 3, lo: 10, hi: 15, list: LEG_ACC, def: 'Leg Extension' }) },
+  ];
+  if (kind === 'C') need.push({ t: 1 - weekHas('rdl', ws), s: mkI({ id: 'rdl', name: 'RDL', cat: 'rdl', sets: 3, lo: 8, hi: 10, rest: 120, comp: true, list: RDL_ACC, def: 'Romanian Deadlift', note: 'RIR 2' }) });
+  if (len === 'short') return [sh, arm];
+  const base = [vol, sh, arm, ...(x1 ? [x1] : [])];
+  if (len === 'norm') return base;
+  return [...base, arm2, ...need.filter((n) => n.t > 0).slice(0, 3).map((n) => n.s)];
+}
 /* 팔씨름: 매 세션 뒤 3개. [이름, 방식, 묶음] */
 const aw = (g, k, names) => names.map((n) => ({ n, k, g }));
 const ARMS = [
@@ -298,6 +314,7 @@ async function initStore() {
   sess.forEach((x) => (x.log || []).forEach(fixName)); if (cur) (cur.log || []).forEach(fixName);
   sess.sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id));
   S.cfg = cfg; S.sess = sess; S.cur = cur;
+  if (S.cfg && S.cfg.base) { let ch = false; if (!S.cfg.block) { S.cfg.block = { n: 0, start: todayStr() }; ch = true; } if (!S.cfg.bw) { S.cfg.bw = []; ch = true; } if (!S.cfg.tape) { S.cfg.tape = []; ch = true; } if (ch) saveCfg(); }
   applyTheme();
   S.view = !S.cfg ? 'setup' : S.cur ? 'home' : 'home';
   render();
@@ -309,11 +326,12 @@ const allSets = (upTo) => { // 완료된 세션의 세트 전부
   S.sess.forEach((s) => { if (upTo && s.id === upTo) return; (s.log || []).forEach((l) => out.push({ ...l, date: s.date })); });
   return out;
 };
-const histOf = (name) => { // 마지막으로 한 날과 그날의 세트
-  let last = null;
-  S.sess.forEach((s) => { const L = (s.log || []).filter((l) => l.ex === name && l.type !== 'bo' && l.type !== 'single'); if (L.length) last = { date: s.date, sets: L }; });
-  return last;
-};
+function histList(name, n) { // 이 메뉴를 한 날들(오래된 순)과 그날의 세트
+  const out = [];
+  S.sess.forEach((s) => { const L = (s.log || []).filter((l) => l.ex === name && l.type === 'menu' && !l.drop); if (L.length) out.push({ date: s.date, sets: L }); });
+  return out.slice(-n);
+}
+const histOf = (name) => { const h = histList(name, 1); return h.length ? h[0] : null; }; // 마지막으로 한 날과 그날의 세트
 function prCheck(entry, extra) {
   const prior = allSets().concat(extra || []).filter((l) => l.ex === entry.ex && l.r > 0 && l.type === entry.type); // 같은 종류끼리만 비교
   if (!prior.length || entry.r <= 0 || (entry.w <= 0 && entry.type !== 'main')) return null;
@@ -343,7 +361,7 @@ function missionProgress(m, ws) {
   const ss = S.sess.filter((s) => inWeek(s, ws));
   if (m.id === 'singles') return ss.filter((s) => (s.log || []).some((l) => l.type === 'single' && l.r > 0 && l.rpe >= 8) || repGood(s)).length;
   if (m.id === 'sessions') return ss.length;
-  if (m.id === 'pull') return ss.reduce((n, s) => n + (s.log || []).filter((l) => PULL_SLOTS.includes(l.slot)).length, 0);
+  if (m.id === 'pull') return ss.reduce((n, s) => n + (s.log || []).filter((l) => l.type === 'menu' && PULLSET.has(l.ex)).length, 0);
   if (m.id === 'arm_bp') return ss.filter((s) => (s.log || []).some((l) => l.type === 'arm' && l.ex === 'Back Pressure')).length;
   if (m.id === 'arm_cup') return ss.filter((s) => (s.log || []).some((l) => l.type === 'arm' && l.ex === 'Cupping')).length;
   if (m.id === 'menu_new') {
@@ -393,9 +411,9 @@ const shell = (title, body, bar, left) => `<div class="top"><div class="row">${l
 /* ───────── 세션 만들기 ───────── */
 const nextKind = () => S.cfg.next || 'A';
 const testUsed = () => S.sess.some((s) => inWeek(s, weekStart(todayStr())) && s.cond === 'test');
-function menuRec(kind) { // 칸마다 ★ 3개: 가장 오래 안 한 순서(같으면 날짜마다 달라지는 순서)
+function menuRec(slots) { // 칸마다 ★ 3개: 가장 오래 안 한 순서(같으면 날짜마다 달라지는 순서)
   const out = {};
-  SLOTS[kind].forEach((sl) => {
+  slots.forEach((sl) => {
     const rows = sl.list.map((it) => { const h = histOf(it.n); return { ...it, last: h, score: (h ? Math.min(30, daysBetween(h.date, todayStr())) : 30) + hashN(it.n + todayStr()) / 100 }; });
     const star = [...rows].sort((a, b) => b.score - a.score).slice(0, 3).map((r) => r.n);
     out[sl.id] = { rows, star };
@@ -413,24 +431,28 @@ function armRows() {
   const best = (c) => rows.filter((r) => r.g === c).sort((x, y) => y.score - x.score)[0];
   return { rows, cats, best };
 }
-function startDraft(kind, cond) {
-  const rec = menuRec(kind);
-  const picks = {}; SLOTS[kind].forEach((sl) => { picks[sl.id] = rec[sl.id].star[0]; });
+function startDraft(kind, cond, o) {
+  const len = (o && o.len) || 'norm'; const sleep = (o && o.sleep) || null;
+  const slots = slotsFor(kind, len); const rec = menuRec(slots);
+  const picks = {}; slots.forEach((sl) => { picks[sl.id] = sl.def || rec[sl.id].star[0]; });
   const ar = armRows();
-  const arm = ar.cats.map((c, i) => { const r = ar.best(c); return { c, n: r.n, k: r.k === 'heavy' ? (i === 0 ? 'heavy' : 'medium') : r.k }; });
-  return { kind, cond, bo: boOf(kind, cond).slice(), picks, arm };
+  const arm = ar.cats.slice(0, LENS[len].arm).map((c, i) => { const r = ar.best(c); return { c, n: r.n, k: r.k === 'heavy' ? (i === 0 ? 'heavy' : 'medium') : r.k }; });
+  return { kind, cond, len, sleep, slots, bo: boOf(kind, cond).slice(), picks, arm };
 }
 function buildSession(d) {
   const kind = d.kind; const base = baseOf(kind); const isRep = !!KIND[kind].rep; const plan = isRep ? repPlan(kind, d.cond) : null;
-  const menu = SLOTS[kind].filter((sl) => d.picks[sl.id]).map((sl) => {
-    const n = d.picks[sl.id]; const item = sl.list.find((x) => x.n === n); const low = item.low; const heavy = sl.style === 'heavy';
-    const h = histOf(n); let w = 0; let hint = '';
-    if (h) {
-      const top = h.sets.filter((l) => !l.drop); const lw = Math.max(...top.map((l) => l.w));
-      const full = top.length >= (heavy ? 3 : 2) && top.every((l) => l.r >= (heavy ? 8 : 20));
-      w = full ? lw + (low ? 5 : 2.5) : lw; if (full) hint = heavy ? '지난번 3세트 모두 8회였어요. 무게를 올렸습니다' : '지난번 모두 20회였어요. 무게를 올렸습니다';
-    }
-    return { n, slot: sl.id, slotName: sl.name, heavy, sets: heavy ? 3 : 2, lo: heavy ? 5 : 12, hi: heavy ? 8 : 20, w, hint, low, bw: item.bw };
+  const menu = d.slots.filter((sl) => d.picks[sl.id]).map((sl) => {
+    const n = d.picks[sl.id]; const item = sl.list.find((x) => x.n === n); const low = !!item.low; const step = low ? 5 : /Dumbbell/.test(n) ? 2 : 2.5;
+    const hl = histList(n, 3); let w = 0; let hint = '';
+    if (hl.length) { // 이중 진행: 모든 세트가 상한 렙이면 증량, 연속 미달이면 유지 후 감량
+      const lastH = hl[hl.length - 1]; const lw = Math.max(...lastH.sets.map((l) => l.w)); w = lw;
+      const full = lastH.sets.length >= sl.sets && lastH.sets.every((l) => l.r >= sl.hi);
+      const missed = (h) => h.sets.some((l) => l.r < sl.lo);
+      if (full) { w = lw + step; hint = `지난번 모두 ${sl.hi}회였어요. 무게를 올렸습니다`; }
+      else if (hl.length >= 3 && hl.every(missed)) { w = Math.max(0, lw - step); hint = '세 번 연속 목표 렙에 못 미쳐 한 단계 낮췄습니다'; }
+      else if (hl.length >= 2 && hl.slice(-2).every(missed)) hint = '두 번 연속 목표 렙에 못 미쳤어요. 같은 무게를 유지합니다';
+    } else if (sl.id === 'vol' && !item.bw) w = Math.max(0, R(baseOf(VOL[kind].from) * VOL[kind].frac, 2.5));
+    return { n, slot: sl.id, slotName: sl.name, cat: sl.cat, comp: sl.comp, sets: sl.sets, lo: sl.lo, hi: sl.hi, rest: sl.rest, note: sl.note, w, hint, low, bw: item.bw };
   });
   const arm = d.arm.filter((a) => a.n).map((a) => ({ n: a.n, k: a.k, ...ARM_KIND[a.k], w: (() => { let w = 0; S.sess.forEach((s) => (s.log || []).forEach((l) => { if (l.type === 'arm' && l.ex === a.n) w = l.w; })); return w; })() }));
   const ws = weekStart(todayStr()); const doneCh = (S.cfg.ch || {})[ws]; const cnt = S.sess.filter((x) => inWeek(x, ws)).length;
@@ -442,13 +464,13 @@ function buildSession(d) {
   menu.forEach((m, mi) => { for (let s = 0; s < m.sets; s++) steps.push({ t: 'menu', mi, s }); });
   arm.forEach((a, ai) => { for (let s = 0; s < a.sets; s++) steps.push({ t: 'arm', ai, s }); });
   if (chal) steps.push({ t: 'chal' });
-  return { chal, planW: plan ? plan.w : 0, id: Date.now().toString(36), date: todayStr(), kind, cond: d.cond, bo: d.bo, base, menu, arm, steps, i: 0, log: [], single: null };
+  return { chal, planW: plan ? plan.w : 0, id: Date.now().toString(36), date: todayStr(), kind, cond: d.cond, len: d.len, sleep: d.sleep, rpeT: rpeT(d), bo: d.bo, base, menu, arm, steps, i: 0, log: [], single: null };
 }
 function stepLabel(c, st) {
   if (st.t === 'main') return { name: KIND[c.kind].ex, sub: `메인 · ${st.s + 1}/${c.steps.filter((x) => x.t === 'main').length}세트 · ${REP.lo}~${REP.hi}회${st.last ? ' · 마지막은 최대 반복' : ''}` };
-  if (st.t === 'single') return { name: KIND[c.kind].ex, sub: `싱글 1회 · 목표 @${COND[c.cond].single}` };
+  if (st.t === 'single') return { name: KIND[c.kind].ex, sub: `싱글 1회 · 목표 @${c.rpeT || COND[c.cond].single}` };
   if (st.t === 'bo') return { name: KIND[c.kind].ex, sub: `백오프 ${st.n}/${c.bo[0]} · @8` };
-  if (st.t === 'menu') { const m = c.menu[st.mi]; return { name: m.n, sub: st.drop ? '드롭 세트 · 실패 근처까지' : `${m.slotName} · ${st.s + 1}/${m.sets}세트 · ${m.lo}~${m.hi}회` }; }
+  if (st.t === 'menu') { const m = c.menu[st.mi]; return { name: m.n, sub: st.drop ? '드롭 세트 · 실패 근처까지' : `${m.slotName} · ${st.s + 1}/${m.sets}세트 · ${m.lo}~${m.hi}회 · ${m.note}` }; }
   if (st.t === 'chal') return { name: c.chal.ko, sub: '이번 주 챌린지 · 오늘 세션 마무리' };
   const a = c.arm[st.ai]; return { name: a.n, sub: `팔씨름 · ${st.s + 1}/${a.sets}세트 · ${a.ko}` };
 }
@@ -456,7 +478,7 @@ function stepDefaults(c, st) {
   const logs = c.log;
   if (st.t === 'chal') return { w: 0, r: 0 };
   if (st.t === 'main') { const prev = [...logs].reverse().find((l) => l.type === 'main'); return { w: prev ? prev.w : c.planW, r: prev && prev.r > 0 ? prev.r : REP.hi }; }
-  if (st.t === 'single') { const w = topLoad(c.base, COND[c.cond].single); return { w, r: 1 }; }
+  if (st.t === 'single') { const w = topLoad(c.base, c.rpeT || COND[c.cond].single); return { w, r: 1 }; }
   if (st.t === 'bo') {
     const reps = c.bo[1]; const prev = [...logs].reverse().find((l) => l.type === 'bo') || (c.single && c.single.r > 0 ? c.single : null);
     let e1 = prev ? e1of(prev.w, prev.r, prev.rpe) : (c.base / pct(1, 8)) * (c.single && c.single.r === 0 ? 0.95 : 1);
@@ -503,35 +525,45 @@ function vHome() {
   const head = c
     ? `<div class="card"><p class="lbl">진행 중인 세션</p><p class="title">${c.kind} · ${KIND[c.kind].name}</p><p class="lbl">${Math.min(c.i + 1, c.steps.length)} / ${c.steps.length} 단계</p></div>`
     : `<div class="card"><p class="lbl">${fmtDate(todayStr())} · 이번 주 ${wkN}/5회</p><p class="title">다음은 ${k} · ${KIND[k].name}</p><p class="lbl" style="margin-top:6px">${isRep ? '추가 무게 (맨몸이면 0)' : '기준 무게(RPE 8 싱글)'}</p><div class="big">${isRep && base ? '+' : ''}${kg(base)}<span class="lbl"> kg</span></div></div>`;
-  const body = `${head}<div class="card"><div class="row sp"><b>이번 주 미션</b><span class="lbl">Lv ${st.lv}</span></div>${miss}</div><button class="chip" data-act="board" style="align-self:flex-start">기록판 · 레벨 · 챌린지</button>`;
+  const lastBw = (S.cfg.bw || []).slice(-1)[0]; const blk = S.cfg.block; const blkDays = blk ? daysBetween(blk.start, todayStr()) : 0;
+  const blkCard = blk && blkDays >= 21 ? `<div class="card"><p><b>블록 ${blk.n + 1} · ${Math.floor(blkDays / 7)}주째</b></p><p class="lbl">3~4주가 지났습니다. 볼륨 변형을 바꾸고 줄자도 한 번 재 보세요.</p><button class="chip" data-act="rotate-block" style="margin-top:8px">새 블록으로 바꾸기</button></div>` : '';
+  const bwCard = `<div class="card row sp"><span><b>체중</b> <span class="lbl">${lastBw ? kg(lastBw.kg) + 'kg · ' + fmtDate(lastBw.d) : '기록 없음'}</span></span><button class="chip" data-act="bw-open">기록</button></div>`;
+  const body = `${head}${blkCard}<div class="card"><div class="row sp"><b>이번 주 미션</b><span class="lbl">Lv ${st.lv}</span></div>${miss}</div>${bwCard}<button class="chip" data-act="board" style="align-self:flex-start">기록판 · 그래프 · 챌린지</button>`;
   const bar = c ? '<button class="go" data-act="resume">이어서 하기</button><button class="alt" data-act="drop-cur">이 세션 버리기</button>' : '<button class="go" data-act="begin">세션 시작</button>';
   return shell('오늘', body, bar);
 }
 
+const SLEEPS = [['lt6', '6시간 미만'], ['6', '6~7시간'], ['7', '7~8시간'], ['8', '8시간 이상']];
 function vCond() {
   const d = S.ui.draft; const [bs, br] = d.bo; const tu = testUsed();
-  const isRep = !!KIND[d.kind].rep; const plan = isRep ? repPlan(d.kind, d.cond) : null;
+  const isRep = !!KIND[d.kind].rep; const plan = isRep ? repPlan(d.kind, d.cond) : null; const rp = rpeT(d);
   const kinds = ORDER.map((k) => `<button class="opt" data-act="kind" data-k="${k}" aria-pressed="${d.kind === k}">${k}<small>${KIND[k].name}${k === nextKind() ? ' · 다음' : ''}</small></button>`).join('');
   const conds = CONDS.map((k) => `<button class="opt" data-act="cond" data-k="${k}" aria-pressed="${d.cond === k}" ${k === 'test' && tu ? 'disabled' : ''}>${COND[k].ko}</button>`).join('');
+  const lens = LEN_KEYS.map((k) => `<button class="opt" data-act="len" data-k="${k}" aria-pressed="${d.len === k}">${LENS[k].ko}<small>${LENS[k].sub}</small></button>`).join('');
+  const sleeps = SLEEPS.map(([k, ko]) => `<button class="opt" data-act="sleep" data-k="${k}" aria-pressed="${d.sleep === k}">${ko}</button>`).join('');
+  const sleepNote = d.sleep === 'lt6' ? `<p class="lbl" style="margin-top:8px">${isRep ? '잠이 부족해서 오늘은 무게를 올리지 않습니다.' : `잠이 부족해서 싱글 목표를 @${rp}로 낮췄습니다.`} 다른 칸을 누르면 되돌립니다.</p>` : '';
   const bos = d.kind === 'C' || isRep ? '' : `<div class="row" style="flex-wrap:wrap">${BO_CHOICES.map(([s, r]) => `<button class="chip" data-act="bo" data-s="${s}" data-r="${r}" aria-pressed="${bs === s && br === r}">${s}×${r}</button>`).join('')}</div>`;
-  const w = isRep ? 0 : topLoad(baseOf(d.kind), COND[d.cond].single);
-  const body = `<p class="title">오늘 컨디션은 어때요?</p><div class="grid4" role="group" aria-label="컨디션">${conds}</div>
+  const w = isRep ? 0 : topLoad(baseOf(d.kind), rp);
+  const body = `<div><p class="lbl" style="margin-bottom:8px">오늘 시간</p><div class="grid3" role="group" aria-label="세션 길이">${lens}</div></div>
+<div><p class="lbl" style="margin-bottom:8px">오늘 컨디션</p><div class="grid4" role="group" aria-label="컨디션">${conds}</div></div>
+<div><p class="lbl" style="margin-bottom:8px">어젯밤 수면 (선택)</p><div class="grid4" role="group" aria-label="수면 시간">${sleeps}</div>${sleepNote}</div>
 ${isRep
   ? `<div class="card"><p class="lbl">오늘 메인</p><p style="margin-top:4px"><span class="big">${plan.w ? '+' + kg(plan.w) : '맨몸'}</span> <span class="lbl">${plan.w ? 'kg ' : ''}· ${REP.lo}~${REP.hi}회 × ${plan.sets}세트</span></p><p class="lbl" style="margin-top:6px">${plan.amrap ? '마지막 세트는 최대 반복. 지난 기준보다 2.5kg 더 답니다' : d.cond === 'tired' ? '피곤한 날은 세트를 줄이고 무게는 올리지 않습니다' : `모든 세트 ${REP.hi}회를 채우면 다음에 2.5kg 올립니다`}</p></div>`
-  : `<div class="card"><p class="lbl">오늘 메인</p><p style="margin-top:4px"><span class="big">${kg(w)}</span> <span class="lbl">kg × 1 @${COND[d.cond].single}</span></p><p style="margin-top:6px"><b>백오프 ${bs}×${br}</b> <span class="lbl">@8</span></p></div>`}
+  : `<div class="card"><p class="lbl">오늘 메인</p><p style="margin-top:4px"><span class="big">${kg(w)}</span> <span class="lbl">kg × 1 @${rp}</span></p><p style="margin-top:6px"><b>백오프 ${bs}×${br}</b> <span class="lbl">@8</span></p></div>`}
 ${d.kind === 'C' || isRep ? '' : `<div><p class="lbl" style="margin-bottom:8px">이번만 백오프 바꾸기</p>${bos}</div>`}
-<div><p class="lbl" style="margin-bottom:8px">세션 종류</p><div class="grid5" role="group" aria-label="세션 종류">${kinds}</div></div>${tu ? '<p class="lbl">테스트는 이번 주에 이미 했습니다</p>' : ''}`;
+<div><p class="lbl" style="margin-bottom:8px">세션 종류</p><div class="grid5" role="group" aria-label="세션 종류">${kinds}</div></div>${tu ? '<p class="lbl">테스트는 이번 주에 이미 했습니다</p>' : ''}
+<p class="lbl">워밍업은 5분 안쪽이면 됩니다. 원하면 Face Pull이나 Cable External Rotation 2×15~20을 붙이세요.</p>`;
   return shell(`${d.kind} · ${KIND[d.kind].name}`, body, '<button class="go" data-act="to-menu">다음: 메뉴 고르기</button>', '<button class="ghost" data-act="home" aria-label="홈으로">←</button>');
 }
 
 function vMenu() {
-  const d = S.ui.draft; const rec = menuRec(d.kind); const ar = armRows(); const open = S.ui.open;
-  const slotHtml = SLOTS[d.kind].map((sl) => {
+  const d = S.ui.draft; const rec = menuRec(d.slots); const ar = armRows(); const open = S.ui.open;
+  const slotHtml = d.slots.map((sl) => {
     const cur = d.picks[sl.id]; const info = rec[sl.id].rows.find((r) => r.n === cur);
     const sub = !cur ? '건너뜀' : info && info.last ? `지난번 ${kg(Math.max(...info.last.sets.map((l) => l.w)))}kg · ${daysBetween(info.last.date, todayStr())}일 전` : '처음 하는 운동';
     let lastG = '';
     const list = open === sl.id ? `<div class="pick" style="margin-top:10px">${rec[sl.id].rows.map((r) => { const gh = r.g !== lastG ? `<p class="gh">${esc(r.g)}</p>` : ''; lastG = r.g; return `${gh}<button data-act="pick" data-s="${sl.id}" data-n="${esc(r.n)}" aria-pressed="${cur === r.n}">${rec[sl.id].star.includes(r.n) ? '<span class="star" aria-label="추천">★</span>' : ''}${esc(r.n)}<em>${r.last ? daysBetween(r.last.date, todayStr()) + '일 전' : '처음'}</em></button>`; }).join('')}<button data-act="pick" data-s="${sl.id}" data-n="" aria-pressed="${!cur}">이 칸 건너뛰기</button></div>` : '';
-    return `<div class="card"><p class="lbl">${sl.name} · ${sl.style === 'heavy' ? '5~8회 × 3' : '12~20회 × 2'}</p><div class="slot"><div class="nm"><b>${cur ? esc(cur) : '건너뜀'}</b><span class="lbl">${sub}</span></div><button class="chip" data-act="open" data-s="${sl.id}" aria-expanded="${open === sl.id}">${open === sl.id ? '접기' : '바꾸기'}</button></div>${list}</div>`;
+    return `<div class="card"><p class="lbl">${sl.name} · ${sl.sets}×${sl.lo}~${sl.hi}회 · ${sl.note}</p><div class="slot"><div class="nm"><b>${cur ? esc(cur) : '건너뜀'}</b><span class="lbl">${sub}</span></div><button class="chip" data-act="open" data-s="${sl.id}" aria-expanded="${open === sl.id}">${open === sl.id ? '접기' : '바꾸기'}</button></div>${list}</div>`;
   }).join('');
   const armBlock = d.arm.map((a, i) => {
     const isOpen = open === 'arm' + i;
@@ -541,8 +573,9 @@ function vMenu() {
     const list = isOpen ? `<div class="pick">${rows.map((r, j) => `<button data-act="arm-pick" data-i="${i}" data-n="${esc(r.n)}" aria-pressed="${a.n === r.n}">${j === 0 ? '<span class="star" aria-label="추천">★</span>' : ''}${esc(r.n)}<em>${r.k === 'static' ? '홀드' : r.last ? daysBetween(r.last, todayStr()) + '일 전' : '처음'}</em></button>`).join('')}<button data-act="arm-pick" data-i="${i}" data-n="" aria-pressed="${!a.n}">이 칸 건너뛰기</button></div>` : '';
     return `<div class="armrow"><p class="lbl">${esc(a.c)}</p><div class="row sp"><b class="armname">${a.n ? esc(a.n) : '건너뜀'}</b><button class="chip" data-act="open" data-s="arm${i}" aria-expanded="${isOpen}">${isOpen ? '접기' : '바꾸기'}</button></div>${mode}${list}</div>`;
   }).join('');
-  const arm = `<div class="card armcard"><p class="lbl">팔씨름 · 하루 3개</p><div class="armlist">${armBlock}</div></div>`;
-  return shell('메뉴', slotHtml + arm, `<button class="go" data-act="start">${d.kind} 시작 · ${KIND[d.kind].rep ? REPC[d.cond].sets + '세트' : '싱글 @' + COND[d.cond].single}</button>`, '<button class="ghost" data-act="back-cond" aria-label="이전">←</button>');
+  const arm = d.arm.length ? `<div class="card armcard"><p class="lbl">팔씨름 · ${d.arm.length}개 · 가볍게, 실패 전에 멈추기</p><div class="armlist">${armBlock}</div></div>` : '';
+  const head = `<p class="lbl">${LENS[d.len].ko} 세션 · ${LENS[d.len].sub}${d.len === 'short' ? ' · 볼륨 칸은 건너뜁니다' : ''}</p>`;
+  return shell('메뉴', head + slotHtml + arm, `<button class="go" data-act="start">${d.kind} 시작 · ${KIND[d.kind].rep ? REPC[d.cond].sets + '세트' : '싱글 @' + rpeT(d)}</button>`, '<button class="ghost" data-act="back-cond" aria-label="이전">←</button>');
 }
 
 function vStep() {
@@ -551,10 +584,12 @@ function vStep() {
   const feel = st.t === 'single' || st.t === 'bo' ? feelRow(S.ui.feel || null) : '';
   const hint = st.t === 'menu' && !st.drop && st.s === 0 && c.menu[st.mi].hint ? `<p class="lbl">${esc(c.menu[st.mi].hint)}</p>` : '';
   const warn = st.t === 'bo' && st.n > 1 && c.log.length && [...c.log].reverse().find((l) => l.type === 'bo') && [...c.log].reverse().find((l) => l.type === 'bo').rpe >= 9.5 ? '<div class="warn">앞 세트가 한계였어요. 무게를 5% 낮췄습니다. 여기서 끝내도 됩니다.</div>' : '';
+  const nx = c.steps[c.i + 1]; const nxl = nx ? stepLabel(c, nx) : null;
+  const armNote = isArm && c.arm[st.ai].k !== 'curl' ? '<p class="lbl">가볍게, 실패 전에 멈추세요. 팔꿈치나 상완에 찌르는 통증이 있으면 이 세트는 건너뜁니다.</p>' : '';
   const body = `<div class="prog" role="progressbar" aria-valuenow="${pct100}" aria-valuemin="0" aria-valuemax="100" aria-label="세션 진행"><i style="width:${pct100}%"></i></div>
 <div><p class="lbl">${esc(lab.sub)}</p><p class="title">${esc(lab.name)}</p></div>${warn}${hint}
 <div class="card" style="display:flex;flex-direction:column;gap:14px">${isCh ? `<p class="lbl">결과</p>${stepper('r', df.r, 1, c.chal.unit, '챌린지 결과')}` : `<p class="lbl">${st.t === 'main' ? '추가 무게 (맨몸이면 0)' : '무게'}</p>${stepper('w', df.w, 2.5, 'kg', '무게')}${st.t === 'single' ? '' : `<p class="lbl">${stat ? '시간' : '반복'}</p>${stepper('r', df.r, 1, stat ? '초' : '회', stat ? '시간' : '반복수')}`}`}</div>
-${feel ? `<div><p class="lbl" style="margin-bottom:8px">끝난 느낌</p>${feel}</div>` : ''}`;
+${feel ? `<div><p class="lbl" style="margin-bottom:8px">끝난 느낌</p>${feel}</div>` : ''}${armNote}${nxl ? `<p class="lbl">다음: <b>${esc(nxl.name)}</b> · ${esc(nxl.sub)}</p>` : '<p class="lbl">이게 마지막 단계입니다</p>'}`;
   const bar = `<button class="go" data-act="rec">${st.t === 'single' ? '싱글 기록' : isCh ? '챌린지 기록' : '세트 기록'}</button>${st.t === 'single' ? '<button class="alt" data-act="miss">못 했어요</button>' : isCh ? '<button class="alt" data-act="skip">오늘은 건너뛰기</button>' : '<button class="alt" data-act="skip">이 세트 건너뛰기</button>'}`;
   return shell(`${c.kind} · ${KIND[c.kind].name}`, body, bar, '<button class="ghost" data-act="exit" aria-label="세션 나가기">×</button>');
 }
@@ -566,7 +601,7 @@ function vRest() {
   if (last.pr) extra.push(`<div class="pr-banner">${esc(last.pr.ko)}</div>`);
   if (last.stop) extra.push('<div class="warn">한계 세트였어요. 여기서 끝내도 괜찮습니다.</div>');
   if (last.light) extra.push('<div class="warn">싱글이 가벼웠어요. 백오프를 1세트 더 해도 좋습니다.</div>');
-  const dropBtn = prevSt && prevSt.t === 'menu' && !prevSt.drop && c.menu[prevSt.mi].heavy && prevSt.s === c.menu[prevSt.mi].sets - 1 && !c.steps.some((s) => s.drop && s.mi === prevSt.mi) ? '<button class="chip" data-act="drop" style="align-self:center">드롭 세트 추가 (−20%)</button>' : '';
+  const dropBtn = prevSt && prevSt.t === 'menu' && !prevSt.drop && !c.menu[prevSt.mi].comp && prevSt.s === c.menu[prevSt.mi].sets - 1 && !c.steps.some((s) => s.drop && s.mi === prevSt.mi) ? '<button class="chip" data-act="drop" style="align-self:center">드롭 세트 추가 (−20%)</button>' : '';
   const addBo = last.light && prevSt && prevSt.t === 'single' ? '<button class="chip" data-act="addbo" style="align-self:center">백오프 1세트 추가</button>' : '';
   const body = `<p class="lbl center">쉬는 시간</p><div class="timer" id="timer" role="timer" aria-live="off">0:00</div><div class="row" style="justify-content:center"><button class="chip" data-act="plus30">+30초</button><button class="chip" data-act="minus30">−30초</button></div>${extra.join('')}${dropBtn}${addBo}
 ${nx ? `<div class="card"><p class="lbl">다음</p><b style="font-size:20px">${esc(lab.name)}</b><p class="lbl">${esc(lab.sub)} · ${kg(df.w)}kg${nx.t === 'single' ? '' : ' × ' + df.r}</p></div>` : ''}`;
@@ -592,8 +627,8 @@ function summarizeRep(c) {
     return { next: base, why: '유지합니다. 모든 세트 3회 이상, 마지막 세트 5회 이상이면 테스트 통과예요' };
   }
   if (fail) { const n = Math.max(0, w0 - REP.step); return { next: n, why: n < w0 ? `${REP.lo}회를 못 채운 세트가 있어요. 추가 무게를 ${kg(w0 - n)}kg 낮춥니다` : '맨몸이라 더 낮출 수 없어요. 그대로 유지합니다' }; }
-  if (enough && all && c.cond !== 'tired') return { next: w0 + REP.step, why: `모든 세트 ${REP.hi}회를 채웠어요. 추가 무게를 ${kg(REP.step)}kg 올립니다` };
-  return { next: w0, why: c.cond === 'tired' ? '피곤한 날은 무게를 올리지 않아요. 유지합니다' : `유지합니다. 모든 세트 ${REP.hi}회를 채우면 올립니다` };
+  if (enough && all && c.cond !== 'tired' && c.sleep !== 'lt6') return { next: w0 + REP.step, why: `모든 세트 ${REP.hi}회를 채웠어요. 추가 무게를 ${kg(REP.step)}kg 올립니다` };
+  return { next: w0, why: c.cond === 'tired' || c.sleep === 'lt6' ? '피곤하거나 잠이 부족한 날은 무게를 올리지 않아요. 유지합니다' : `유지합니다. 모든 세트 ${REP.hi}회를 채우면 올립니다` };
 }
 function summarize(c) {
   if (KIND[c.kind].rep) return summarizeRep(c);
@@ -633,21 +668,41 @@ function vBoard() {
   const lap = Object.entries(byEx).map(([ex, m]) => ({ ex, top: Object.entries(m).map(([w, r]) => [+w, r]).sort((a, b) => b[0] - a[0]).slice(0, 3) })).sort((a, b) => b.top[0][0] - a.top[0][0]).slice(0, 12)
     .map((e) => `<tr><td>${esc(e.ex)}</td><td>${e.top.map(([w, r]) => `${w ? kg(w) : '맨몸'}×${r}`).join(' · ')}</td></tr>`).join('');
   const recent = S.sess.flatMap((s) => (s.prs || []).map((p) => ({ ...p, date: s.date }))).slice(-5).reverse().map((p) => `<tr><td>${fmtDate(p.date)} ${esc(p.ex)}</td><td>${esc(p.ko)}</td></tr>`).join('');
-  const badges = BADGES.map(([n, f]) => `<span class="tag" style="${f() ? 'background:var(--ok);color:#fff' : 'opacity:.5'}">${esc(n)}</span>`).join(' ');
+  const bwArr = S.cfg.bw || []; const wk = {}; bwArr.forEach((x) => { const k = weekStart(x.d); (wk[k] = wk[k] || []).push(x.kg); });
+  const bwRows = Object.keys(wk).sort().slice(-5).reverse().map((k) => `<tr><td>${fmtDate(k)} 주</td><td>${kg(r1(mean(wk[k])))}kg · ${wk[k].length}회</td></tr>`).join('');
+  const tp = S.cfg.tape || []; const tl = tp[tp.length - 1]; const tpv = tp[tp.length - 2];
+  const tapeRows = tl ? [['arm', '상완(이완)'], ['armf', '상완(힘줌)'], ['chest', '가슴'], ['waist', '허리'], ['thigh', '허벅지']].map(([k, n]) => `<tr><td>${n}</td><td>${tl[k] ? kg(tl[k]) + 'cm' : '-'}${tpv && tpv[k] && tl[k] ? ' <span class="lbl">(' + (tl[k] - tpv[k] >= 0 ? '+' : '') + kg(r1(tl[k] - tpv[k])) + ')</span>' : ''}</td></tr>`).join('') : '';
   const b = S.cfg.base;
   const body = `<div class="card"><div class="row sp"><b style="font-size:22px">Lv ${st.lv}</b><span class="lbl">${st.pts}점</span></div><div class="prog" style="margin:8px 0"><i style="width:${st.into * 10}%"></i></div><p class="lbl">PR ${st.prs} · 미션 ${st.missions} · 챌린지 ${st.ch} · 세션 ${S.sess.length}</p></div>
 <div class="card"><b>이번 주 미션</b>${miss}<p class="lbl" style="margin-top:8px">메인 목표 달성은 싱글을 RPE 8 이상으로 하거나, 친업·딥스 세트를 모두 3회 이상 하면 1번입니다</p></div>
 <div class="card"><b>주간 챌린지</b>${done && done.result != null ? `<p style="margin:4px 0 8px">${esc(chInfo(done.id).ko)}</p><p><span class="big">${done.result}</span> <span class="lbl">${chInfo(done.id).unit} 기록함</span></p>` : '<p class="lbl" style="margin-top:4px">이번 주 세션 중 하나에서 그 세션 종류에 맞는 챌린지가 무작위로 나옵니다. 세션 마지막에 한 번 기록하면 끝납니다.</p>'}</div>
 <div class="card"><b>랩 기록판</b>${lap ? `<table>${lap}</table>` : '<p class="lbl">세션을 기록하면 운동별 최고 반복이 쌓입니다</p>'}</div>
 ${recent ? `<div class="card"><b>최근 PR</b><table>${recent}</table></div>` : ''}
-<div class="card"><b>배지</b><div class="row" style="flex-wrap:wrap;margin-top:8px">${badges}</div></div>
+<div class="card" style="display:flex;flex-direction:column;gap:14px"><b>추정 1RM 추이</b><p class="lbl">싱글과 백오프 기록에서 계산한 값이라 하루 컨디션에 따라 흔들립니다. 추세만 보세요.</p>${e1Chart('sq', '스쿼트')}${e1Chart('bp', '벤치')}${e1Chart('su', '데드')}</div>
+<div class="card"><div class="row sp"><b>체중</b><button class="chip" data-act="bw-open">기록</button></div>${bwRows ? `<table>${bwRows}</table>` : '<p class="lbl" style="margin-top:6px">홈에서 체중을 기록하면 주 평균이 쌓입니다</p>'}</div>
+<div class="card" style="display:flex;flex-direction:column;gap:10px"><b>줄자 (블록이 바뀔 때 한 번)</b><p class="lbl">아침 공복에 같은 자세로 재세요. 상완 둘레 변화가 블록 평가의 기준입니다.</p>${tapeRows ? `<table>${tapeRows}</table><p class="lbl">${fmtDate(tl.d)} 기록</p>` : ''}<div class="grid3">${[['arm', '상완 이완'], ['armf', '상완 힘줌'], ['chest', '가슴'], ['waist', '허리'], ['thigh', '허벅지']].map(([k, n]) => `<label class="lbl">${n}<input class="field" id="t-${k}" type="number" inputmode="decimal" step="0.1" min="0" value="${tl && tl[k] ? kg(tl[k]) : ''}" aria-label="${n} cm" style="font-size:24px"></label>`).join('')}</div><button class="chip" data-act="tape-save" style="align-self:flex-start">저장</button></div>
 <div class="card" style="display:flex;flex-direction:column;gap:12px"><b>기준 무게 고치기 (RPE 8 싱글)</b><div class="grid3">${['sq', 'bp', 'su'].map((k, i) => `<label class="lbl">${['스쿼트', '벤치', '데드'][i]}<input class="field" id="e-${k}" type="number" inputmode="decimal" step="2.5" value="${kg(b[k])}" aria-label="${['스쿼트', '벤치', '데드'][i]} 기준 무게" style="font-size:26px"></label>`).join('')}</div><b style="margin-top:4px">추가 무게 고치기 (친업·딥스)</b><div class="grid3">${['ch', 'dp'].map((k, i) => `<label class="lbl">${['친업', '딥스'][i]}<input class="field" id="e-${k}" type="number" inputmode="decimal" step="2.5" min="0" value="${kg(b[k] || 0)}" aria-label="${['친업', '딥스'][i]} 추가 무게" style="font-size:26px"></label>`).join('')}</div><button class="chip" data-act="base-save">저장</button><button class="chip" data-act="copy">기록 복사 (JSON)</button></div>`;
   return shell('기록판', body, '', '<button class="ghost" data-act="home" aria-label="홈으로">←</button>');
 }
 
+function e1Series(lift) {
+  const kd = Object.keys(KIND).find((k) => KIND[k].lift === lift); const ex = KIND[kd].ex; const pts = [];
+  S.sess.forEach((x) => { const L = (x.log || []).filter((l) => l.ex === ex && (l.type === 'single' || l.type === 'bo') && l.r > 0 && l.rpe); if (L.length) pts.push({ d: x.date, v: Math.max(...L.map((l) => e1of(l.w, l.r, l.rpe))) }); });
+  return pts.slice(-24);
+}
+function e1Chart(lift, label) {
+  const p = e1Series(lift);
+  if (p.length < 2) return `<div><div class="row sp"><b>${label}</b><span class="lbl">${p.length ? kg(R(p[0].v, 0.5)) + 'kg' : '기록 없음'}</span></div><p class="lbl">세션이 2번 이상 쌓이면 그래프가 나옵니다</p></div>`;
+  const W = 300; const H = 84; const pl = 8; const pr = 8; const pt = 10; const pb = 10; const vs = p.map((x) => x.v); const lo = Math.min(...vs); const hi = Math.max(...vs); const span = Math.max(hi - lo, 5);
+  const x = (i) => pl + (i * (W - pl - pr)) / (p.length - 1); const y = (v) => pt + (H - pt - pb) * (1 - (v - lo) / span);
+  const path = p.map((q, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(q.v).toFixed(1)}`).join(' ');
+  const last = p[p.length - 1]; const first = p[0]; const dv = R(last.v - first.v, 0.5);
+  return `<div><div class="row sp"><b>${label}</b><span><b>${kg(R(last.v, 0.5))}kg</b> <span class="lbl">${dv >= 0 ? '+' : ''}${kg(dv)}</span></span></div><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${label} 추정 1RM, ${p.length}번 기록, ${kg(R(first.v, 0.5))}kg에서 ${kg(R(last.v, 0.5))}kg"><line x1="${pl}" x2="${W - pr}" y1="${H - pb}" y2="${H - pb}" stroke="var(--line)" stroke-width="1"/><path d="${path}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(p.length - 1).toFixed(1)}" cy="${y(last.v).toFixed(1)}" r="4.5" fill="var(--acc)" stroke="var(--card)" stroke-width="2"/></svg></div>`;
+}
 function vModal() {
   const m = S.ui.modal;
   if (m === 'exit') return '<div class="modal" role="dialog" aria-modal="true" aria-label="세션 나가기"><div><p class="title" style="font-size:22px">세션을 어떻게 할까요?</p><button class="go" data-act="finish">여기까지 저장하고 끝내기</button><button class="alt" data-act="modal-close">계속하기</button><button class="alt" data-act="drop-cur" style="color:var(--pr)">기록 버리기</button></div></div>';
+  if (m === 'bw') { const lb = (S.cfg.bw || []).slice(-1)[0]; return `<div class="modal" role="dialog" aria-modal="true" aria-label="체중 기록"><div><p class="title" style="font-size:22px">오늘 체중</p>${stepper('bwv', lb ? lb.kg : 70, 0.1, 'kg', '체중')}<button class="go" data-act="bw-save">저장</button><button class="alt" data-act="modal-close">닫기</button></div></div>`; }
   return '';
 }
 
@@ -663,7 +718,7 @@ function recordStep(miss) {
   if ((st.t === 'single' || st.t === 'bo') && !miss && !f) { toast('끝난 느낌을 먼저 골라 주세요'); return; }
   const e = { ex: st.t === 'menu' ? c.menu[st.mi].n : st.t === 'arm' ? c.arm[st.ai].n : KIND[c.kind].ex, type: st.t === 'bo' ? 'bo' : st.t, w, r };
   if (st.t === 'single' || st.t === 'bo') e.rpe = miss ? 10 : f.rpe;
-  if (st.t === 'menu') { e.slot = c.menu[st.mi].slot; if (st.drop) e.drop = 1; }
+  if (st.t === 'menu') { e.slot = c.menu[st.mi].slot; e.cat = c.menu[st.mi].cat; if (st.drop) e.drop = 1; }
   void lab;
   const pr = miss ? null : prCheck(e, c.log);
   if (pr) { e.pr = pr; buzz([40, 40, 40]); }
@@ -671,7 +726,7 @@ function recordStep(miss) {
   if (st.t === 'main') buzz(20);
   c.lastRes = { pr, stop: st.t === 'bo' && e.rpe >= 9.5 && c.i < c.steps.length - 1, light: st.t === 'single' && !miss && e.rpe <= 7.5 };
   S.ui.feel = null; S.ui.buzzed = false; c.draftStep = null;
-  advance(REST[st.t === 'bo' ? 'bo' : st.t] || 90);
+  advance(st.t === 'menu' ? (st.drop ? 60 : c.menu[st.mi].rest) : REST[st.t === 'bo' ? 'bo' : st.t] || 90);
 }
 function advance(restSec) {
   const c = S.cur; c.i += 1;
@@ -686,7 +741,7 @@ function finishSession() {
   if (!c.log.length) { S.cur = null; saveCur(); S.view = 'home'; render(); return; }
   const { next, why } = summarize(c);
   const prs = c.log.filter((l) => l.pr).map((l) => ({ ex: l.ex, t: l.pr.t, ko: l.pr.ko }));
-  const sess = { id: c.id, date: c.date, kind: c.kind, cond: c.cond, bo: c.bo, base: c.base, next, log: c.log.map((l) => { const o = { ...l }; delete o.pr; return o; }), prs };
+  const sess = { id: c.id, date: c.date, kind: c.kind, cond: c.cond, len: c.len, sleep: c.sleep, bo: c.bo, base: c.base, next, log: c.log.map((l) => { const o = { ...l }; delete o.pr; return o; }), prs };
   S.sess.push(sess); S.cfg.base[KIND[c.kind].lift] = next; S.cfg.next = ORDER[(ORDER.indexOf(c.kind) + 1) % ORDER.length];
   S.cur = null; saveSess(sess); saveCfg(); saveCur();
   S.ui.done = { ...sess, why }; S.view = 'sum'; S.ui.modal = null; render();
@@ -700,14 +755,16 @@ document.addEventListener('click', (ev) => {
   else if (a === 'setup-ok') {
     const v = { sq: readNum('b-sq', 0), bp: readNum('b-bp', 0), su: readNum('b-su', 0), ch: readNum('b-ch', 0), dp: readNum('b-dp', 0) };
     if (!v.sq || !v.bp || !v.su) { toast('세 종목 무게를 모두 입력해 주세요'); return; }
-    S.cfg = { v: 2, base: v, next: 'A', ch: {}, theme: (S.cfg && S.cfg.theme) || null }; saveCfg(); S.view = 'home'; render();
+    S.cfg = { v: 3, base: v, next: 'B', ch: {}, bw: [], tape: [], block: { n: 0, start: todayStr() }, theme: (S.cfg && S.cfg.theme) || null }; saveCfg(); S.view = 'home'; render();
   }
   else if (a === 'home') { S.view = 'home'; S.ui.modal = null; render(); }
   else if (a === 'board') { S.view = 'board'; render(); }
   else if (a === 'begin') { S.ui.draft = startDraft(nextKind(), 'norm'); S.view = 'cond'; render(); }
   else if (a === 'resume') { S.view = S.cur.restUntil && Date.now() < S.cur.restUntil + 1 && S.cur.log.length ? 'rest' : 'step'; render(); }
   else if (a === 'drop-cur') { S.cur = null; S.ui.modal = null; saveCur(); S.view = 'home'; render(); }
-  else if (a === 'kind') { S.ui.draft = startDraft(b.dataset.k, d.cond === 'test' && testUsed() ? 'norm' : d.cond); render(); }
+  else if (a === 'kind') { S.ui.draft = startDraft(b.dataset.k, d.cond === 'test' && testUsed() ? 'norm' : d.cond, { len: d.len, sleep: d.sleep }); render(); }
+  else if (a === 'len') { S.ui.draft = startDraft(d.kind, d.cond, { len: b.dataset.k, sleep: d.sleep }); render(); }
+  else if (a === 'sleep') { d.sleep = d.sleep === b.dataset.k ? null : b.dataset.k; render(); }
   else if (a === 'cond') { d.cond = b.dataset.k; d.bo = boOf(d.kind, d.cond).slice(); render(); }
   else if (a === 'bo') { d.bo = [+b.dataset.s, +b.dataset.r]; render(); }
   else if (a === 'to-menu') { S.ui.open = null; S.view = 'menu'; render(); }
@@ -733,6 +790,10 @@ document.addEventListener('click', (ev) => {
   else if (a === 'drop') { const c = S.cur; const pv = c.steps[c.i - 1]; c.steps.splice(c.i, 0, { t: 'menu', mi: pv.mi, s: pv.s + 1, drop: 1 }); c.draftStep = null; S.view = 'rest'; saveCur(); render(); }
   else if (a === 'addbo') { const c = S.cur; const idx = c.steps.map((s) => s.t).lastIndexOf('bo'); c.steps.splice(idx + 1, 0, { t: 'bo', n: c.bo[0] + 1, extra: 1 }); c.bo = [c.bo[0] + 1, c.bo[1]]; c.draftStep = null; saveCur(); render(); }
   else if (a === 'base-save') { const v = { sq: readNum('e-sq', 0), bp: readNum('e-bp', 0), su: readNum('e-su', 0), ch: readNum('e-ch', 0), dp: readNum('e-dp', 0) }; if (!v.sq || !v.bp || !v.su) { toast('세 종목 무게를 확인해 주세요'); return; } S.cfg.base = v; saveCfg(); toast('기준 무게를 저장했습니다'); }
+  else if (a === 'bw-open') { S.ui.modal = 'bw'; render(); }
+  else if (a === 'bw-save') { const v = readNum('bwv', 0); if (v < 20 || v > 300) { toast('체중을 확인해 주세요'); return; } const t = todayStr(); S.cfg.bw = (S.cfg.bw || []).filter((x) => x.d !== t).concat([{ d: t, kg: r1(v) }]).sort((x, y) => x.d.localeCompare(y.d)); saveCfg(); S.ui.modal = null; toast('체중을 저장했습니다'); render(); }
+  else if (a === 'tape-save') { const o = { d: todayStr() }; ['arm', 'armf', 'chest', 'waist', 'thigh'].forEach((k) => { const v = readNum('t-' + k, 0); if (v > 0) o[k] = v; }); if (Object.keys(o).length < 2) { toast('하나 이상 입력해 주세요'); return; } S.cfg.tape = (S.cfg.tape || []).filter((x) => x.d !== o.d).concat([o]).sort((x, y) => x.d.localeCompare(y.d)); saveCfg(); toast('줄자 기록을 저장했습니다'); render(); }
+  else if (a === 'rotate-block') { S.cfg.block = { n: (S.cfg.block ? S.cfg.block.n : 0) + 1, start: todayStr() }; saveCfg(); S.view = 'board'; toast('새 블록입니다. 볼륨 변형이 바뀝니다'); render(); }
   else if (a === 'copy') { const txt = JSON.stringify({ cfg: S.cfg, sessions: S.sess }); try { navigator.clipboard.writeText(txt).then(() => toast('기록을 복사했습니다'), () => toast('복사하지 못했습니다')); } catch (e) { toast('복사하지 못했습니다'); } }
 });
 
