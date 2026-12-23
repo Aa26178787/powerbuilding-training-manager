@@ -184,7 +184,7 @@ const CORE = [
   ...mk('Legs and calves', 1, ['Standing Calf Raise', 'Seated Calf Raise', 'Seated Leg Curl', 'Leg Extension', 'Tibialis Raise']),
 ];
 /* 세션 구성: 슬롯 1 헤비 메인 + 슬롯 2 볼륨 + 고정 보조. 길이(짧게/보통/여유)에 따라 들어가는 칸이 달라짐 */
-const LENS = { short: { ko: '짧게', sub: '35~40분', arm: 0 }, norm: { ko: '보통', sub: '약 60분', arm: 1 }, long: { ko: '여유', sub: '75~90분', arm: 2 } };
+const LENS = { short: { ko: '짧게', sub: '약 40분', arm: 0 }, norm: { ko: '보통', sub: '약 60분', arm: 0 }, long: { ko: '여유', sub: '75~90분', arm: 1 } };
 const LEN_KEYS = ['short', 'norm', 'long'];
 const SH_LIST = mk('Side and rear delt', 0, ['Lateral Raise', 'Cable Lateral Raise', 'Rear Delt Fly', 'Face Pull']);
 const BI_LIST = mk('Biceps and forearm', 0, ['Hammer Curl', 'Reverse Curl', 'Wrist Curl', 'Reverse Wrist Curl', 'Cable Curl', 'Incline Dumbbell Curl', 'Barbell Curl', 'Preacher Curl']);
@@ -219,16 +219,22 @@ function slotsFor(kind, len) {
   const x1 = kind === 'C' ? mkI({ id: 'x1', name: '가슴 보조', cat: 'chest', sets: 3, lo: 10, hi: 15, list: CHEST_ACC, def: 'Cable Fly (Low-to-High)' })
     : kind === 'D' ? mkI({ id: 'x1', name: '가벼운 어깨 프레스', cat: 'press', lo: 8, hi: 12, list: SHP_ACC, def: 'Seated Dumbbell Shoulder Press', note: '가볍게, RIR 3 이상' }) : null;
   const weekRow = S.sess.some((s) => inWeek(s, ws) && (s.log || []).some((l) => ROWSET.has(l.ex)));
-  const need = [
+  // 이번 주 모자란 보조 후보 (우선순위: 등, 코어, Leg Extension, RDL). 모자란 정도가 큰 것부터
+  const pool = [
     { t: 2 - weekHas('back', ws), s: mkI({ id: 'back', name: '등 보조', cat: 'back', sets: 3, lo: 8, hi: 12, list: BACK_ACC, def: weekRow ? 'Lat Pulldown' : 'Seated Cable Row' }) },
     { t: 2 - weekHas('core', ws), s: mkI({ id: 'core', name: '코어', cat: 'core', lo: 10, hi: 15, list: CORE_ACC }) },
     { t: 2 - weekHas('leg', ws), s: mkI({ id: 'leg', name: 'Leg Extension', cat: 'leg', sets: 3, lo: 10, hi: 15, list: LEG_ACC, def: 'Leg Extension' }) },
   ];
-  if (kind === 'C') need.push({ t: 1 - weekHas('rdl', ws), s: mkI({ id: 'rdl', name: 'RDL', cat: 'rdl', sets: 3, lo: 8, hi: 10, rest: 120, comp: true, list: RDL_ACC, def: 'Romanian Deadlift', note: 'RIR 2' }) });
-  if (len === 'short') return [sh, arm];
-  const base = [vol, sh, arm, ...(x1 ? [x1] : [])];
-  if (len === 'norm') return base;
-  return [...base, arm2, ...need.filter((n) => n.t > 0).slice(0, 3).map((n) => n.s)];
+  if (kind === 'C') pool.push({ t: 1 - weekHas('rdl', ws), s: mkI({ id: 'rdl', name: 'RDL', cat: 'rdl', sets: 3, lo: 8, hi: 10, rest: 120, comp: true, list: RDL_ACC, def: 'Romanian Deadlift', note: 'RIR 2' }) });
+  const ranked = pool.map((o, i) => ({ ...o, i })).sort((p, q) => q.t - p.t || p.i - q.i).map((o) => o.s);
+  // 길이마다 운동 가짓수를 2개씩 늘림: 짧게 4(메인 포함), 보통 6, 여유 8(팔씨름 1개 포함)
+  const X = x1 || ranked[0]; const Y = ranked.find((r) => r.id !== X.id);
+  let picked = [sh, arm, X];
+  if (len !== 'short') picked = [vol, ...picked, Y];
+  if (len === 'long') picked = [...picked, arm2];
+  // 화면과 실행 순서: 큰 복합 → 가슴·등·하체 보조 → 어깨 → 팔 → 코어
+  const ORD = { vol: 0, rdl: 1, x1: 2, back: 3, leg: 4, sh: 5, arm: 6, arm2: 7, core: 8 };
+  return picked.sort((p, q) => ORD[p.id] - ORD[q.id]);
 }
 /* 팔씨름: 매 세션 뒤 3개. [이름, 방식, 묶음] */
 const aw = (g, k, names) => names.map((n) => ({ n, k, g }));
