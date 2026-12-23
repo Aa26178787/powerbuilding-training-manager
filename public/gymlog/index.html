@@ -139,7 +139,7 @@ const KIND = {
   D: { name: '친업', lift: 'ch', ex: 'Weighted Chin-up', rep: true },   // 스트릿리프팅: 추가 무게 + 반복수 중심
   E: { name: '딥스', lift: 'dp', ex: 'Weighted Dips', rep: true },
 };
-const ORDER = ['B', 'A', 'C', 'D', 'E']; // 월 벤치, 화 스쿼트, 수 데드, 목 친업, 금 딥스
+const ORDER = ['A', 'B', 'C', 'D', 'E']; // 스쿼트, 벤치, 데드, 친업, 딥스 순서로 돌림
 const rpeT = (d) => (KIND[d.kind].rep ? 0 : COND[d.cond].single - (d.sleep === 'lt6' ? 1 : 0)); // 수면 6시간 미만이면 싱글 목표 RPE 1 낮춤
 const REP = { lo: 3, hi: 5, step: 2.5 };
 const REPC = { good: { sets: 4 }, norm: { sets: 3 }, tired: { sets: 2 }, test: { sets: 3, amrap: true } };
@@ -184,7 +184,7 @@ const CORE = [
   ...mk('Legs and calves', 1, ['Standing Calf Raise', 'Seated Calf Raise', 'Seated Leg Curl', 'Leg Extension', 'Tibialis Raise']),
 ];
 /* 세션 구성: 슬롯 1 헤비 메인 + 슬롯 2 볼륨 + 고정 보조. 길이(짧게/보통/여유)에 따라 들어가는 칸이 달라짐 */
-const LENS = { short: { ko: '짧게', sub: '약 40분', arm: 0 }, norm: { ko: '보통', sub: '약 60분', arm: 0 }, long: { ko: '여유', sub: '75~90분', arm: 1 } };
+const LENS = { short: { ko: '짧게', sub: '약 40분', arm: 1 }, norm: { ko: '보통', sub: '약 60분', arm: 1 }, long: { ko: '여유', sub: '75~90분', arm: 1 } }; // arm = 팔씨름 개수: 매 세션 1개
 const LEN_KEYS = ['short', 'norm', 'long'];
 const SH_LIST = mk('Side and rear delt', 0, ['Lateral Raise', 'Cable Lateral Raise', 'Rear Delt Fly', 'Face Pull']);
 const BI_LIST = mk('Biceps and forearm', 0, ['Hammer Curl', 'Reverse Curl', 'Wrist Curl', 'Reverse Wrist Curl', 'Cable Curl', 'Incline Dumbbell Curl', 'Barbell Curl', 'Preacher Curl']);
@@ -227,11 +227,11 @@ function slotsFor(kind, len) {
   ];
   if (kind === 'C') pool.push({ t: 1 - weekHas('rdl', ws), s: mkI({ id: 'rdl', name: 'RDL', cat: 'rdl', sets: 3, lo: 8, hi: 10, rest: 120, comp: true, list: RDL_ACC, def: 'Romanian Deadlift', note: 'RIR 2' }) });
   const ranked = pool.map((o, i) => ({ ...o, i })).sort((p, q) => q.t - p.t || p.i - q.i).map((o) => o.s);
-  // 길이마다 운동 가짓수를 2개씩 늘림: 짧게 4(메인 포함), 보통 6, 여유 8(팔씨름 1개 포함)
+  // 길이마다 운동 가짓수를 2개씩 늘림: 짧게 4, 보통 6, 여유 8 (메인 포함, 팔씨름 1개는 따로 매 세션 추가)
   const X = x1 || ranked[0]; const Y = ranked.find((r) => r.id !== X.id);
   let picked = [sh, arm, X];
   if (len !== 'short') picked = [vol, ...picked, Y];
-  if (len === 'long') picked = [...picked, arm2];
+  if (len === 'long') { const Z = ranked.find((r) => r.id !== X.id && r.id !== Y.id); picked = [...picked, ...(Z ? [Z] : []), arm2].slice(0, 8); }
   // 화면과 실행 순서: 큰 복합 → 가슴·등·하체 보조 → 어깨 → 팔 → 코어
   const ORD = { vol: 0, rdl: 1, x1: 2, back: 3, leg: 4, sh: 5, arm: 6, arm2: 7, core: 8 };
   return picked.sort((p, q) => ORD[p.id] - ORD[q.id]);
@@ -432,8 +432,7 @@ function armRows() {
   const rows = ARMS.map((a) => { let last = null; S.sess.forEach((s) => { if ((s.log || []).some((l) => l.type === 'arm' && l.ex === a.n)) last = s.date; }); return { ...a, last, score: (last ? Math.min(30, daysBetween(last, todayStr())) : 30) + hashN(a.n + todayStr()) / 100 }; });
   // 세 번째 칸의 카테고리: 가장 오래 안 한 것
   const catLast = (c) => rows.filter((r) => r.g === c && r.last).reduce((m, r) => (r.last > m ? r.last : m), '');
-  const third = [...ARM_ROTATE].sort((x, y) => catLast(x).localeCompare(catLast(y)))[0];
-  const cats = [...ARM_FIXED, third];
+  const cats = [...ARM_FIXED, 'Wrist, finger and forearm', 'Shoulder, upper arm and lat'].sort((x, y) => catLast(x).localeCompare(catLast(y))); // 가장 오래 안 한 묶음부터
   const best = (c) => rows.filter((r) => r.g === c).sort((x, y) => y.score - x.score)[0];
   return { rows, cats, best };
 }
@@ -761,7 +760,7 @@ document.addEventListener('click', (ev) => {
   else if (a === 'setup-ok') {
     const v = { sq: readNum('b-sq', 0), bp: readNum('b-bp', 0), su: readNum('b-su', 0), ch: readNum('b-ch', 0), dp: readNum('b-dp', 0) };
     if (!v.sq || !v.bp || !v.su) { toast('세 종목 무게를 모두 입력해 주세요'); return; }
-    S.cfg = { v: 3, base: v, next: 'B', ch: {}, bw: [], tape: [], block: { n: 0, start: todayStr() }, theme: (S.cfg && S.cfg.theme) || null }; saveCfg(); S.view = 'home'; render();
+    S.cfg = { v: 3, base: v, next: 'A', ch: {}, bw: [], tape: [], block: { n: 0, start: todayStr() }, theme: (S.cfg && S.cfg.theme) || null }; saveCfg(); S.view = 'home'; render();
   }
   else if (a === 'home') { S.view = 'home'; S.ui.modal = null; render(); }
   else if (a === 'board') { S.view = 'board'; render(); }
