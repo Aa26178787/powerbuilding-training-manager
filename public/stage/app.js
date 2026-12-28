@@ -167,8 +167,8 @@ function tm(n,xm){var x=par(n),f=VF[n]?VF[n][1]:1,q=(S.rec||{})[x]||{},h=realH(x
  if(l&&b){var g=l/b;return{v:f*(g>=1||g<.9?l:l*.7+b*.3),src:g>=1?'최근 기록':g<.9?'최근 기록만 (최고와 차이가 커서)':'최근 70%, 최고 30%',g:g}}
  if(l)return{v:f*l,src:'최근 기록'};if(b)return{v:f*b*.93,src:'최고 기록에서 7% 낮춤'};return null}
 function flo(w,u){return Math.max(0,Math.floor(w/u+.001)*u)}
-/* 첫 무게: 세 세트를 모두 RPE 8 안에서 끝낼 수 있게. 세트마다 약 2.5%씩 지치는 것을 빼고 잡는다 */
-function startW(n,i){var t=tm(n,exOf(n,i));if(!t||!t.v)return null;var r=rule(n,i,t.v*.7),k=Math.min(r.hi,r.lo+1);var b=isW(n)?S.bw||70:0;return{w:flo(((wAt(n,t.v,k+10-(r.L?6.5:/^Deadlift/.test(n)&&i!=='H'?6:Math.min(8,r.rp)))+b)*.95-b)*(isW(n)?1:.98)-(isW(n)?1:0),unit(n)),r:k,src:t.src}}
+/* 첫 무게: 세 세트를 모두 RPE 8 안에서 끝낼 수 있게. 지치는 만큼 빼는데 벤치는 적게 빼고, 중량 친업·풀업·딥스는 빼지 않는다 */
+function startW(n,i){var t=tm(n,exOf(n,i));if(!t||!t.v)return null;var r=rule(n,i,t.v*.7),k=Math.min(r.hi,r.lo+1);var b=isW(n)?S.bw||70:0;return{w:flo(((wAt(n,t.v,k+10-(r.L?6.5:isW(n)?9:/^Deadlift/.test(n)&&i!=='H'?7:Math.min(8,r.rp)))+b)*(isW(n)?1:par(n)==='Bench Press'?.98:.95)-b)*(isW(n)?1:.98)-(isW(n)?1:0),unit(n)),r:k,src:t.src}}
 function okSet(l,r){var p=Math.max.apply(null,l.sets.map(function(z){return z[2]||0})),lo=l.sets.every(function(z){return z[1]>=r.lo});
  return{all:l.sets.length>1&&(r.md==='fast'?l.sets[0][1]>=r.hi&&lo:l.sets.every(function(z){return z[1]>=r.hi})),miss:!lo,p:p}}
 function good(o,r){return o.all&&(!o.p||o.p<=r.rp)}
