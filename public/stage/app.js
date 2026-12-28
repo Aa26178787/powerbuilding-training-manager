@@ -143,7 +143,7 @@ function isW(x){return /^Weighted/.test(x)}
 function eX(x,w,r,p){if(!w&&!isW(x))return 0;var n=Math.max(1,r+(p?10-p:0)),b=isW(x)?S.bw||70:0;return (w+b)*rmF(n)-b}
 function wAt(x,e,n){var b=isW(x)?S.bw||70:0;return (e+b)/rmF(n)-b}
 var VF={'Pause Squat':['Squat',.92],'Bench Press (Pause)':['Bench Press',.97],'Spoto Press':['Bench Press',.95],'RDL':['Deadlift',.72]};
-var RG={'Squat':{H:[3,5],V:[6,8],L:[6,8]},'Bench Press':{H:[3,5],V:[5,6],L:[5,6]},'Deadlift':{H:[2,4],V:[6,8],L:[6,8]},'W':{H:[3,5],V:[5,8],L:[6,8]},'A':{H:[6,8],V:[10,12],L:[12,15]}};
+var RG={'Squat':{H:[3,5],V:[6,8],L:[6,8]},'Bench Press':{H:[3,5],V:[5,6],L:[5,6]},'Deadlift':{H:[2,4],V:[3,5],L:[3,5]},'RDL':{H:[6,8],V:[6,8],L:[6,8]},'W':{H:[3,5],V:[5,8],L:[6,8]},'A':{H:[6,8],V:[10,12],L:[12,15]}};
 function par(n){return VF[n]?VF[n][0]:n}
 function isArm(n){return !!trackOf(n)}
 function hasRec(){return Object.keys(S.rec||{}).some(function(k){var q=S.rec[k];return q.l||q.my})}
@@ -155,7 +155,7 @@ var PM={safe:'보수적',mid:'적당히',fast:'공격적'};
 function recM(x){return isArm(x)?'safe':RG[x]&&x!=='W'&&x!=='A'?'mid':'fast'}
 function pmOf(n){var x=par(n);return (S.pm||{})[x]||(isArm(x)?'safe':'')||(S.pg&&S.pg!=='rec'?S.pg:recM(x))}
 function cust(n){var x=par(n);return Object.keys(S.rl||{}).filter(function(k){return par(k.split('|')[0])===x})}
-function rule(n,i,w){var P=par(n),arm=isArm(n),m=RG[P]||(isW(n)?RG.W:arm?RG.A:null),md=pmOf(n),R=m?(m[i||'V']||m.V):/Leg Extension|Raise|Crunch|Fly|Pushdown|Extension/.test(n)?[10,15]:[8,12];
+function rule(n,i,w){var P=par(n),arm=isArm(n),m=RG[n]||RG[P]||(isW(n)?RG.W:arm?RG.A:null),md=pmOf(n),R=m?(m[i||'V']||m.V):/Leg Extension|Raise|Crunch|Fly|Pushdown|Extension/.test(n)?[10,15]:[8,12];
  var lo=R[0],hi=R[1],low=/^(Squat|Pause Squat|Deadlift|RDL|Hack|Leg Press|Front)/.test(n),st=low?unit(n)*2:unit(n),rp=(m?8:9)+(md==='fast'?1:md==='safe'&&!m?-1:0),wide=0,xm=exOf(n,i),X=XM[xm];if(X&&X[2]){lo=X[2][i||'V'][0];hi=X[2][i||'V'][1];rp=X[3]}
  if(md==='safe'&&!arm&&!isDB(n))st=st/2;
  if(!RG[P]&&!isW(n)&&w&&!(X&&X[2])){var q=st/w;wide=q>.15?3:q>.08?2:0;hi+=wide}
@@ -168,7 +168,7 @@ function tm(n,xm){var x=par(n),f=VF[n]?VF[n][1]:1,q=(S.rec||{})[x]||{},h=realH(x
  if(l)return{v:f*l,src:'최근 기록'};if(b)return{v:f*b*.93,src:'최고 기록에서 7% 낮춤'};return null}
 function flo(w,u){return Math.max(0,Math.floor(w/u+.001)*u)}
 /* 첫 무게: 세 세트를 모두 RPE 8 안에서 끝낼 수 있게. 세트마다 약 2.5%씩 지치는 것을 빼고 잡는다 */
-function startW(n,i){var t=tm(n,exOf(n,i));if(!t||!t.v)return null;var r=rule(n,i,t.v*.7),k=Math.min(r.hi,r.lo+1);var b=isW(n)?S.bw||70:0;return{w:flo(((wAt(n,t.v,k+10-(r.L?6.5:Math.min(8,r.rp)))+b)*.95-b)*(isW(n)?1:.98)*(r.md==='safe'?.95:1)-(isW(n)?1:0),unit(n)),r:k,src:t.src}}
+function startW(n,i){var t=tm(n,exOf(n,i));if(!t||!t.v)return null;var r=rule(n,i,t.v*.7),k=Math.min(r.hi,r.lo+1);var b=isW(n)?S.bw||70:0;return{w:flo(((wAt(n,t.v,k+10-(r.L?6.5:/^Deadlift/.test(n)&&i!=='H'?6:Math.min(8,r.rp)))+b)*.95-b)*(isW(n)?1:.98)-(isW(n)?1:0),unit(n)),r:k,src:t.src}}
 function okSet(l,r){var p=Math.max.apply(null,l.sets.map(function(z){return z[2]||0})),lo=l.sets.every(function(z){return z[1]>=r.lo});
  return{all:l.sets.length>1&&(r.md==='fast'?l.sets[0][1]>=r.hi&&lo:l.sets.every(function(z){return z[1]>=r.hi})),miss:!lo,p:p}}
 function good(o,r){return o.all&&(!o.p||o.p<=r.rp)}
