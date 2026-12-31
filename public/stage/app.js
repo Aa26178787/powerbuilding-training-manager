@@ -437,7 +437,7 @@ V.sess=function(){var s=S.sess,c=cnt(),ci=curI(),fx=U.fx,i=s.ex[s.open]?s.open:c
  if(nx>=0){
   x+=q.ch?'<div class="box" style="margin-top:10px">도전 '+kg(e.name,q.w)+uN(e.name)+' × 1. 가벼운 무게로 충분히 몸을 푼 뒤 시도하세요.<button class="sb" data-a="chf" data-i="'+i+'">이번엔 실패, 다음에 다시</button></div>':un?fwUI(e,i,q):'<div class="st">'+stp('adj','data-i="'+i+'" data-f="w"',kg(e.name,q.w)+(q.w?'<small>'+uN(e.name)+'</small>':''),'무게',fx.adj==='w'?fx.dir:0)+stp('adj','data-i="'+i+'" data-f="r"',q.r+'<small>'+uOf(e.m)+'</small>',e.m==='iso'?'버티는 시간':'횟수',fx.adj==='r'?fx.dir:0)+'</div>';
   var note=[e.orig&&e.est&&q.w?'<b>시작 무게는 추정입니다.</b>':'',!un&&!q.ch&&e.wy?'<b>'+esc(e.wy)+'</b>':!un&&!q.ch&&e.guess&&q.w?'<b>임의로 정한 시작 무게입니다. 기록 탭의 내 무게에 적으면 계산합니다.</b>':'',e.m?xName(e.m)+': '+XM[e.m][1]:''].filter(Boolean).join('<br>');
-  if(/^Feet-up/.test(e.name))note=(note?note+'<br>':'')+'견갑과 아치를 먼저 잡고 발을 마지막에 듭니다. 가슴에 안 닿은 세트는 다시 하고, 어깨가 아프면 발을 내립니다.';var wm=nx===0&&!un&&!q.ch?warm(e,q.w):[],fu=e.name==='Bench Press'&&planHas('Feet-up Bench Press').length&&!hurt('Feet-up Bench Press');if(wm.length)x+='<div class="wu"><span>'+(fu?'발 들고 워밍업':'워밍업')+'</span>'+wm.map(function(c){return '<b>'+c[0]+'<i>×'+c[1]+'</i></b>'}).join('')+'</div>';if(e.one)note=(note?note+'<br>':'')+'기준: '+CR[S.step-1]+'. 두 세션 연속 채우면 다음 단계 ('+S.stepOk+' / 2)';
+  if(/^Feet-up/.test(e.name))note=(note?note+'<br>':'')+'내리면서 견갑을 모으고, 밀면서 자연스럽게 벌립니다. 아치는 일부러 높이지 않습니다. 가슴에 안 닿았으면 한 세트 더 하고, 어깨가 아프면 발을 내립니다.';var wm=nx===0&&!un&&!q.ch?warm(e,q.w):[],fu=e.name==='Bench Press'&&planHas('Feet-up Bench Press').length&&!hurt('Feet-up Bench Press');if(wm.length)x+='<div class="wu"><span>'+(fu?'발 들고 워밍업':'워밍업')+'</span>'+wm.map(function(c){return '<b>'+c[0]+'<i>×'+c[1]+'</i></b>'}).join('')+'</div>';if(e.one)note=(note?note+'<br>':'')+'기준: '+CR[S.step-1]+'. 두 세션 연속 채우면 다음 단계 ('+S.stepOk+' / 2)';
   if(note)x+='<p class="fn">'+note+'</p>';
   var add=function(k,l,v){ti.push(tile('sx','data-i="'+k+'"',l,v,sx===k));};
   if(e.m)add('xm','실행 방식',xName(e.m));if(arm)add('at','도구',ATL[tr].filter(function(v){return v[2]===e.name})[0][1]);
@@ -451,6 +451,7 @@ V.sess=function(){var s=S.sess,c=cnt(),ci=curI(),fx=U.fx,i=s.ex[s.open]?s.open:c
   else if(sx==='un'&&!e.one)pn=uSeg('ux',uN(e.name),'이 운동 단위')+'<p>이 운동만 바뀝니다. 전체는 홈의 설정에서 바꾸세요.</p>';
   x+='<div class="cbs">'+ti.join('')+'</div>'+(pn?sx==='sw'?pn:'<div class="alt'+(fx.sx?' fopen':'')+'">'+pn+'</div>':'')+(!e.one&&!e.orig&&!un?dropBox(e.name):'')}
  else x+='<p class="fn" style="text-align:center">끝낸 운동입니다. 잘못 눌렀다면 세트를 눌러 취소하세요.</p>';
+ if(/^Feet-up/.test(e.name)&&!e.orig&&e.sets.length<7)x+='<button class="sb" data-a="more" data-i="'+i+'">한 세트 더</button>';
  if(ci>=0&&c[0])x+='<button class="sb" data-a="finish">여기까지 하고 마치기</button>';
  var lt=s.lt&&s.ex.filter(function(q){return q.k===s.lt.k})[0],ls=lt&&lt.sets[s.lt.j],rp=ls&&ls.d?'<div class="rp"><span>방금 세트 RPE</span>'+seg('rpe',[6,7,8,9,10].map(function(v){return[v,v]}),ls.p||'','방금 세트 RPE')+'</div>':'';
  var foot=T.end?'<div class="ft">'+rp+'<div class="tm" id="tm"><div class="f"></div><b></b><button data-a="rest" data-i="-15">−15초</button><button data-a="rest" data-i="15">+15초</button><button data-a="rest" data-i="0">건너뛰기</button></div></div>':'<div class="ft">'+rp+(ci<0?'<button class="btn" data-a="finish">'+s.key+' 클리어</button>':ci!==i?'<button class="btn" data-a="open" data-i="'+ci+'">남은 운동으로 가기</button>':'<button class="btn" data-a="nextset">'+(nx+1)+'세트 완료</button>')+'</div>';
@@ -630,7 +631,7 @@ function act(d){var i=+d.i,p;
  case'swap':if(U.swap===i){U.swap=null;render();break}U.sx=null;U.swap=i;U.why='place';U.keep=false;render();var al=app.querySelector('.alt');if(al)al.scrollIntoView({block:'nearest',behavior:quiet()?'auto':'smooth'});break;case'why':U.why=d.i;render();break;
  case'pick':var c=S.sess.ex[i],o=c.orig||c.name,a=[[o,toolOf(o),'',1]].concat(altAll(o)).filter(function(x){return x[0]===d.n})[0];if(a&&isArm(o)&&isArm(d.n))setArm(i,a[1],U.keep);else if(a)useAlt(i,a);break;
  case'skip':p=S.sess.ex[i];var kd=p.sets.filter(function(x){return x.d});if(kd.length)p.sets=kd;else S.sess.ex.splice(i,1);U.swap=null;if(!S.sess.ex.length){S.sess=null;stopRest();save();go('home','home');break}S.sess.open=curI();save();render();toast('오늘은 건너뜁니다');break;
- case'finish':finish();break;
+ case'more':var mx=S.sess&&S.sess.ex[+d.i];if(mx&&mx.sets.length<7){var ml=mx.sets[mx.sets.length-1];mx.sets.push({w:ml.w,r:rule(mx.name,mx.i||'',ml.w).lo,d:false});mx.n=mx.sets.length;U.open=+d.i;save();render()}break;case'finish':finish();break;
  case'add':U.add=U.add===d.i?null:d.i;U.fx={add:1};render();break;
  case'trk':p=S.pick[d.k];var q=p.indexOf(d.t);if(q>=0)p.splice(q,1);else{if(d.k==='sbd'){if(d.t==='균형 합계')p.length=0;else if(p.indexOf('균형 합계')>=0)p.splice(p.indexOf('균형 합계'),1)}if(p.length<SPEC[d.k].max)p.push(d.t)}U.add=null;save();render();break;
  case'tup':p=S.pick[d.k];p.splice(i-1,0,p.splice(i,1)[0]);save();render();break;case'sup':S.specOrder.splice(i-1,0,S.specOrder.splice(i,1)[0]);save();render();break;
